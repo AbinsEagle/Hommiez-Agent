@@ -12,6 +12,7 @@ for d in (INBOX, OUTBOX):
 
 def run(path):
     out = io.StringIO()
+    keep_view = open(path).read(40).lstrip().startswith("# noview")     # read-only scripts must not move the camera
     try:
         doc = FreeCAD.ActiveDocument or FreeCAD.newDocument("Hommie")
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
@@ -19,7 +20,8 @@ def run(path):
                  {"FreeCAD": FreeCAD, "App": FreeCAD, "Gui": FreeCADGui, "doc": doc, "__name__": "__main__"})
             if FreeCAD.ActiveDocument:
                 FreeCAD.ActiveDocument.recompute()
-            FreeCADGui.SendMsgToActiveView("ViewFit")
+            if not keep_view:
+                FreeCADGui.SendMsgToActiveView("ViewFit")
         out.write("OK\n")
     except Exception:
         out.write("ERROR\n" + traceback.format_exc())

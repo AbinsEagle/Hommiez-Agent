@@ -4,13 +4,13 @@ for Hide / Quit. Say "hide the character" / "show the character", or use the Cha
 Needs the system python3 with GTK3 (tools/mascot.py).
 Delete this file and the character is gone; nothing else changes."""
 import ctypes, json, os, re, signal, socket, subprocess, threading, time
-from hommie.core import HERE
+from hommie.core import HERE, PLAY_HOOKS
 
 PRIORITY = 73
-DEFAULTS = {"show": True, "character": "cool", "size": "medium"}
+DEFAULTS = {"show": True, "character": "blob", "size": "medium"}
 UI_TITLE = "Character"
 UI = [{"key": "show", "label": "Show the character on the desktop", "type": "toggle"},
-      {"key": "character", "label": "Which character", "type": "select", "options": [["cool", "Cool sticker"], ["clip", "Paperclip"]]},
+      {"key": "character", "label": "Which character", "type": "select", "options": [["blob", "Glass orb"], ["cool", "Cool sticker"], ["clip", "Paperclip"]]},
       {"key": "size", "label": "Size", "type": "select", "options": [["small", "Small"], ["medium", "Medium"], ["large", "Large"]]}]
 SOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "hommie-mascot.sock")
 TOOL = os.path.join(HERE, "tools", "mascot.py")
@@ -33,7 +33,7 @@ class Mascot:
     def _spawn(self):
         if self.proc is None or self.proc.poll() is not None:
             log = open(os.path.join(HERE, "logs", "mascot.log"), "a")
-            self.proc = subprocess.Popen(["/usr/bin/python3", TOOL], stdout=log, stderr=log, preexec_fn=_die_with_parent,
+            self.proc = subprocess.Popen(["/usr/bin/python3", TOOL], stdout=log, stderr=log, preexec_fn=lambda: (_die_with_parent(), os.nice(10)),       # the voice gets the CPU first
                                          env={**os.environ, "GDK_BACKEND": "x11"})
         for _ in range(40):
             time.sleep(0.15)
@@ -97,7 +97,19 @@ def setup(ctx):
     os.makedirs(os.path.join(HERE, "logs"), exist_ok=True)
     cfg = ctx.cfg("mascot", DEFAULTS)
     m = _mascot = Mascot(ctx, cfg)
-    ctx.on("state", lambda state=None, **kw: m.set_state(state or "idle"))
+    # The character follows what is really happening, not the plan: "listening" only while you are actually talking (not while
+    # it waits for the wake word), "speaking" only once sound is coming out (not while the voice is still being rendered).
+    def on_state(state=None, **kw):
+        if state in ("thinking", "idle"):
+            m.set_state(state)
+    def on_voice(on=False, **kw):
+        if on and m.state != "speaking":
+            m.set_state("listening")
+        elif not on and m.state == "listening":
+            m.set_state("idle")
+    ctx.on("state", on_state)
+    ctx.on("voice", on_voice)
+    PLAY_HOOKS.append(lambda path: m.set_state("speaking") if m.state != "speaking" else None)
     ctx.on("closing", lambda **kw: m.close())                      # the window was closed: leave now, not after Hommie finishes quitting
     threading.Thread(target=m.watch, daemon=True).start()
 

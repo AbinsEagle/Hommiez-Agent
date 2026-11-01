@@ -237,7 +237,7 @@ class Clip(Gtk.Window):
             self.state = msg["state"]
         if "level" in msg:
             self.level = max(0.0, min(1.0, float(msg["level"])))
-        if msg.get("character") in ("cool", "clip") and (msg["character"] != "cool" or self.sprite or self.rig):
+        if msg.get("character") in ("cool", "clip", "blob") and (msg["character"] != "cool" or self.sprite or self.rig):
             self.character = msg["character"]
         if msg.get("size") in SIZES and msg["size"] != self.size_name:
             self.size_name, self.k = msg["size"], SIZES[msg["size"]]
@@ -433,6 +433,13 @@ class Clip(Gtk.Window):
         cr.new_path()
         cr.set_operator(cairo.OPERATOR_OVER)
         cr.scale(self.k, self.k)
+        if self.character == "blob":
+            self.draw_blob(cr, now)
+            if self.state == "thinking":
+                self.draw_thought(cr, now)
+            if self.state in LABELS:
+                self.draw_label(cr, LABELS[self.state])
+            return
         if self.character == "cool" and self.rig:
             dt = 1 / 30 if self.last_now is None else max(0.001, min(0.05, now - self.last_now))
             self.last_now = now
@@ -491,6 +498,99 @@ class Clip(Gtk.Window):
             self.draw_thought(cr, now)
         if self.state in LABELS:
             self.draw_label(cr, LABELS[self.state])
+
+    def draw_blob(self, cr, now):
+        """The glass orb: a soft translucent blob (violet, blue, cyan) with two glowing eyes and blush, in the spirit of in-car
+        assistants. It wobbles at rest, ripples with your voice while listening, drifts its colours while thinking, and pulses
+        with her words while speaking; three small orbs circle it."""
+        c, tg = self.cur, TARGET[self.state]
+        for k in ("eye", "brow", "mouth", "lean", "lx", "ly"):
+            c[k] += (tg[k] - c[k]) * 0.18
+        c["level"] += (self.level - c["level"]) * 0.35
+        if now > self.blink_at:
+            self.blink_t, self.blink_at = now, now + random.uniform(2.5, 6.0)
+        if now > self.glance_at:
+            self.glance, self.glance_at = (random.uniform(-2.2, 2.2), random.uniform(-1.2, 1.0)), now + random.uniform(3.0, 8.0)
+        blink = 1.0 - max(0.0, math.sin(math.pi * (now - self.blink_t) / 0.17)) if 0 <= now - self.blink_t < 0.17 else 1.0
+        hop = -14 * math.sin(math.pi * min(1.0, (now - self.hop_t) / 0.45)) if 0 <= now - self.hop_t < 0.45 else 0.0
+        speak = abs(math.sin(now * 13) * 0.6 + math.sin(now * 8.3) * 0.4) if self.state == "speaking" else 0.0
+        st, lv = self.state, c["level"]
+        amp = {"idle": 0.013, "listening": 0.02 + 0.07 * lv, "thinking": 0.03, "speaking": 0.02 + 0.04 * speak}[st]
+        spd = {"idle": 1.0, "listening": 1.6, "thinking": 2.2, "speaking": 2.6}[st]
+        cx, cy, R = W / 2, H / 2 + 6 + math.sin(now * 1.7) * 3 + hop, 56.0
+        R *= 1.0 + (0.06 if st == "listening" else 0.0) + 0.05 * speak + 0.012 * math.sin(now * 1.8)
+        mix = 0.5 + 0.5 * math.sin(now * (0.9 if st == "thinking" else 0.35))          # the colours drift; faster while thinking
+        mixc = lambda a, b: tuple(a[i] + (b[i] - a[i]) * mix for i in range(3))
+
+        def outline(r, extra=0.0):
+            cr.new_path()
+            for i in range(73):
+                th = 2 * math.pi * i / 72
+                w = amp * (math.sin(2 * th + now * 1.3 * spd) + 0.7 * math.sin(3 * th - now * 1.9 * spd) + 0.5 * math.sin(5 * th + now * 2.7 * spd))
+                rr = r * (1.0 + w + extra)
+                x, y = rr * math.cos(th) * 1.0, rr * math.sin(th) * (0.94 + 0.03 * math.sin(now * 1.8))
+                cr.line_to(x, y) if i else cr.move_to(x, y)
+            cr.close_path()
+
+        cr.save()
+        cr.translate(cx, cy)
+        cr.rotate(math.radians(c["lean"] * 0.5 + math.sin(now * 1.2) * 1.5))
+        # ground glow
+        cr.save(); cr.translate(0, R * 1.05); cr.scale(1.0, 0.2); cr.arc(0, 0, R * 0.8, 0, 2 * math.pi)
+        cr.set_source_rgba(*mixc((0.45, 0.35, 1.0), (0.1, 0.8, 1.0)), 0.18); cr.fill(); cr.restore()
+        # body: glassy radial fill, lit from the upper left
+        violet, blue, cyan = (0.66, 0.38, 1.0), (0.32, 0.5, 1.0), (0.1, 0.88, 0.98)
+        body = cairo.RadialGradient(-R * 0.35, -R * 0.45, R * 0.05, 0, 0, R * 1.15)
+        body.add_color_stop_rgba(0, 0.93, 0.95, 1.0, 0.95)
+        body.add_color_stop_rgba(0.3, *mixc(violet, cyan), 0.92)
+        body.add_color_stop_rgba(0.75, *mixc(blue, violet), 0.9)
+        body.add_color_stop_rgba(1, *mixc(violet, blue), 0.86)
+        outline(R); cr.set_source(body); cr.fill_preserve()
+        cr.save(); cr.clip()
+        under = cairo.RadialGradient(R * 0.25, R * 0.75, 1, R * 0.25, R * 0.75, R * 0.8)          # light gathering in the bottom of the glass
+        under.add_color_stop_rgba(0, *mixc(cyan, (1.0, 0.6, 0.9)), 0.75)
+        under.add_color_stop_rgba(1, *cyan, 0.0)
+        cr.set_source(under); cr.paint()
+        cr.restore()
+        outline(R); cr.set_source_rgba(1, 1, 1, 0.55); cr.set_line_width(1.6); cr.stroke()           # rim
+        cr.save(); cr.translate(-R * 0.42, -R * 0.55); cr.rotate(-0.6); cr.scale(1.0, 0.5)          # window highlight
+        cr.arc(0, 0, R * 0.22, 0, 2 * math.pi); cr.set_source_rgba(1, 1, 1, 0.6); cr.fill(); cr.restore()
+        # face
+        lx = (c["lx"] + self.glance[0] * (st == "idle")) * 1.4
+        ly = (c["ly"] + self.glance[1] * (st == "idle")) * 1.4
+        ew, eh = 5.2 * c["eye"], 8.2 * c["eye"] * blink
+        for sx in (-1, 1):
+            ex, ey = sx * R * 0.34 + lx, -R * 0.06 + ly - c["brow"] * 1.5
+            gl = cairo.RadialGradient(ex, ey, 1, ex, ey, 15)
+            gl.add_color_stop_rgba(0, 1, 1, 1, 0.55); gl.add_color_stop_rgba(1, 1, 1, 1, 0.0)
+            cr.set_source(gl); cr.arc(ex, ey, 15, 0, 2 * math.pi); cr.fill()
+            cr.save(); cr.translate(ex, ey); cr.scale(ew, max(0.6, eh)); cr.arc(0, 0, 1, 0, 2 * math.pi)
+            cr.set_source_rgba(1, 1, 1, 0.97); cr.fill(); cr.restore()
+            cr.arc(ex + lx * 0.2, ey + 1.2, max(0.5, min(ew, eh) * 0.45), 0, 2 * math.pi)       # a violet pupil, so the look direction reads
+            cr.set_source_rgba(0.42, 0.25, 0.85, 0.9); cr.fill()
+            cr.save(); cr.translate(sx * R * 0.5, R * 0.17); cr.scale(1.0, 0.6); cr.arc(0, 0, 6.5, 0, 2 * math.pi)
+            cr.set_source_rgba(1.0, 0.55, 0.8, 0.42); cr.fill(); cr.restore()                      # blush
+        my = R * 0.2 + ly * 0.4
+        cr.set_line_cap(cairo.LINE_CAP_ROUND); cr.set_source_rgba(1, 1, 1, 0.95)
+        if speak > 0.12 or c["mouth"] > 0.15:
+            op = max(speak, c["mouth"]) * 5.5
+            cr.save(); cr.translate(lx * 0.4, my + 1); cr.scale(1.0, 0.5 + op / 4); cr.arc(0, 0, 3.6, 0, 2 * math.pi); cr.restore(); cr.fill()
+        else:
+            cr.set_line_width(2.2); cr.arc(lx * 0.4, my - 3, 5, math.radians(30), math.radians(150)); cr.stroke()
+        cr.restore()
+        # orbiting satellites; they swell with your voice while listening
+        for i, (rad, sz, col) in enumerate(((R + 24, 4.6, cyan), (R + 36, 3.2, violet), (R + 17, 2.4, blue))):
+            a = now * (0.7 + 0.35 * i) * spd + i * 2.1
+            ox, oy = cx + rad * math.cos(a), cy + rad * 0.55 * math.sin(a) + 4
+            z = sz * (1.0 + (1.2 * lv if st == "listening" else 0.0) + (0.5 * speak if st == "speaking" else 0.0))
+            sg = cairo.RadialGradient(ox - z * 0.3, oy - z * 0.3, 0.3, ox, oy, z)
+            sg.add_color_stop_rgba(0, 1, 1, 1, 0.95); sg.add_color_stop_rgba(0.5, *col, 0.9); sg.add_color_stop_rgba(1, *col, 0.55)
+            cr.set_source(sg); cr.arc(ox, oy, z, 0, 2 * math.pi); cr.fill()
+        if st == "listening":                                                                         # ripples that follow your voice
+            for j in range(2):
+                u = ((now * 0.9 + j * 0.5) % 1.0)
+                cr.set_source_rgba(0.5, 0.7, 1.0, (1 - u) * (0.25 + 0.5 * lv)); cr.set_line_width(2.0)
+                cr.save(); cr.translate(cx, cy); cr.scale(1.0, 0.94); cr.arc(0, 0, R * (1.1 + 0.5 * u), 0, 2 * math.pi); cr.restore(); cr.stroke()
 
     def draw_sticker(self, cr, c, now, bob, sway, wave, speak):
         """The cool sticker character: one picture, brought to life with squash-and-stretch, tilt and a moving mouth."""

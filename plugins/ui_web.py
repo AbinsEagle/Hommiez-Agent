@@ -31,6 +31,7 @@ class WebUI:
         ctx.on("say", self._say)
         ctx.on("state", self._state)
         ctx.on("mic", self._mic)
+        ctx.on("usage", self._usage)
         ctx.on("log", self._log)
 
     # ── events from Hommie -> browser ──
@@ -77,6 +78,24 @@ class WebUI:
     def _state(self, state, **kw):
         self.state = state
         self.broadcast({"type": "state", "state": state})
+
+    def _usage(self, **kw):
+        """A reply was counted: refresh the cards a moment later, once the counting plugin has added it."""
+        threading.Timer(0.4, lambda: self.broadcast({"type": "panels", "panels": self.panels_view()})).start()
+
+    def panels_view(self):
+        """Read-only info cards: a plugin lists one in PANEL = fn(ctx) -> {"title", "rows": [[k, v]], "bars": [[label, n]], "note"}."""
+        out = []
+        for name, (mod, status) in self.ctx.plugins.items():
+            fn = getattr(mod, "PANEL", None) if status == "ok" else None
+            if callable(fn):
+                try:
+                    card = fn(self.ctx)
+                except Exception:
+                    card = None
+                if card:
+                    out.append(card)
+        return out
 
     def _mic(self, on, reason="", **kw):
         self.broadcast({"type": "mic", "on": on, "reason": reason})
@@ -233,7 +252,7 @@ class WebUI:
                 "activity": list(self.activity), "stats": self.stats_view(), "nodes": self.nodes_view(),
                 "settings": self.settings_view(), "plugins": self.plugins_view(),
                 "dirs": list(self.ctx.dirs), "can_listen": self.ctx.service("listen") is not None,
-                "adds": self.adds_view(), "can_mic": hasattr(self.ctx, "set_mic"), "mic_on": getattr(self.ctx, "mic_on", True),
+                "adds": self.adds_view(), "panels": self.panels_view(), "can_mic": hasattr(self.ctx, "set_mic"), "mic_on": getattr(self.ctx, "mic_on", True),
                 "can_images": self.ctx.plugins.get("images", (None, ""))[1] == "ok"}
 
     # ── actions from the browser ──
@@ -481,7 +500,8 @@ def open_window(url):
         path = shutil.which(exe)
         if path:
             subprocess.Popen([path, f"--app={url}", "--window-size=1440,880"], stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL, start_new_session=True)
+                             stderr=subprocess.DEVNULL, start_new_session=True,
+                             preexec_fn=lambda: os.nice(10))       # the window is lower priority than the voice, so speech does not stutter
             return
     webbrowser.open(url)
 

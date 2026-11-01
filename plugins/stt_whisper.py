@@ -6,7 +6,7 @@ from hommie.core import AUDIO, PLAY_HOOKS
 
 PRIORITY = 35
 REQUIRES = ["faster_whisper", "numpy"]
-DEFAULTS = {"model": "base.en", "end_silence": 0.85, "threads": 4,
+DEFAULTS = {"model": "small.en", "end_silence": 0.85, "threads": 4,
             "barge_in": True, "barge_gate": 400}   # talk over her to stop her (only with the echo canceller running)
 UI_TITLE = "Listening"
 UI = [{"key": "end_silence", "label": "Pause that ends a sentence (s)", "type": "range", "min": 0.3, "max": 1.2, "step": 0.05},
@@ -153,11 +153,12 @@ class Listener:
         return self.model
 
     def transcribe(self, audio):
-        segs, _ = self.load().transcribe(audio, language="en", beam_size=1, vad_filter=True)
+        segs, _ = self.load().transcribe(audio, language="en", beam_size=1, vad_filter=True, condition_on_previous_text=False,
+                                         initial_prompt="Hey Hommie. Hommiez kitchen prep stool, FreeCAD, Abins, drawer, hinge, fillet, rubberwood, Kerala.")
         # drop what Whisper invents from noise ("Thank you.", "you"): it is very unsure of those segments
         return " ".join(s.text.strip() for s in segs if s.no_speech_prob < 0.6 and s.avg_logprob > -1.0).strip()
 
-    def collect(self, frames, max_wait=None, end_silence=None, max_len=20.0, floor=None):
+    def collect(self, frames, max_wait=None, end_silence=None, max_len=8.0, floor=None):
         """Loudness-based phrase detection. Returns float32 audio of one phrase, or None.
         The noise floor adapts to your room; max_wait gives up if nobody speaks within that many seconds."""
         import numpy as np
@@ -165,6 +166,7 @@ class Listener:
         floor = self.floor if floor is None else floor
         frame_s, learned = FRAME / RATE, (0.5 if len(floor) >= 15 else 0)
         pre, kept, started, quiet, t = [], [], False, 0.0, 0.0
+        levels = []                                          # loudness of every frame of this phrase
         for buf in frames:
             a = np.frombuffer(buf, np.int16).astype(np.float32)
             level = float(np.sqrt(np.mean(a * a)))
@@ -177,13 +179,22 @@ class Listener:
                 pre = (pre + [buf])[-10:]                    # ~0.3 s lead-in so the first syllable is kept
                 if loud:
                     started, kept, quiet = True, list(pre), 0.0
+                    if not self.armed:
+                        self.ctx.emit("voice", on=True)      # you really started talking (the character leans in now, not while it just waits)
                 elif max_wait is not None and t > max_wait:
                     return None
                 else:
                     floor.append(level); del floor[:-100]    # keep tracking background noise while idle
                 continue
-            kept.append(buf)
-            quiet = 0.0 if loud else quiet + frame_s
+            kept.append(buf); levels.append(level)
+            # steady noise louder than the learned floor must not keep a phrase open: quiet also means well below your own speech
+            relative = len(levels) > 20 and level < 0.35 * float(np.percentile(levels, 90))
+            if not loud or relative:
+                quiet += frame_s
+                if relative and level > 0:
+                    floor.append(level); del floor[:-100]    # that is the room now: let the floor rise to it
+            else:
+                quiet = 0.0
             if quiet >= end_silence or len(kept) * frame_s > max_len:
                 break
         if not started:
@@ -210,6 +221,7 @@ class Listener:
         """Listen for one phrase and return its text ('' if nothing was said)."""
         self.ctx.emit("state", state="listening")
         audio = self.collect(self._frames(), max_wait=max_wait)
+        self.ctx.emit("voice", on=False)
         if audio is None:
             return ""
         t0 = time.perf_counter()
