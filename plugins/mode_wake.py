@@ -1,6 +1,6 @@
 """Hands-free mode: say "Hey Hommie ...", then keep talking for a few seconds without repeating the wake word."""
-import random, re, threading, time
-from hommie.core import is_yes
+import os, random, re, threading, time
+from hommie.core import HERE, is_yes
 
 PRIORITY = 60
 DEFAULTS = {"follow_up_seconds": 25, "confirm_seconds": 10, "auto_off_seconds": 60}
@@ -15,6 +15,23 @@ WAKE_RE = re.compile(                                      # "Hommie ...", "Hey/
     r"|(?:[\s,.!?:-]*\b" + _NAME + r"\W*$)", re.I)
 ACKS = ["I'm here.", "Go ahead.", "What's up?", "Listening.", "Yeah, tell me.", "Mm-hm?",
         "What can I do for you?", "I'm all ears.", "Right here.", "Hit me."]
+
+GREETINGS = [   # said once when she starts; one is picked at random
+    "Hey Ebins! Your Hommie is here. What are we cooking up today?",
+    "Hey Ebins, I'm in. So, what are we making today?",
+    "Hey Ebins! Hommie reporting for duty. What's the plan?",
+    "There you are, Ebins! Workshop's warm and I'm ready. What are we cooking up?",
+    "Hey Ebins, your Hommie's all set. Got something fun for us today?",
+]
+IN_PROJECT = ["Hey Ebins! We're back in the {p} project. Where did we leave off?",
+              "Hey Ebins, your Hommie is here. The {p} project is open. What's next?",
+              "Hey Ebins! {p} is up on the bench. What are we cooking up?"]
+
+def greeting(project=""):
+    """A fresh opening line each time: about the open project if there is one."""
+    if project:
+        return random.choice(IN_PROJECT).format(p=project.replace("-", " "))
+    return random.choice(GREETINGS)
 
 JUNK = {"", "you", "uh", "um", "hmm", "mm", "thanks for watching", "thank you for watching"}   # Whisper hears these in noise
 
@@ -52,7 +69,10 @@ class WakeMode:
         tts = ctx.service("tts")
         if hasattr(tts, "prewarm"):                         # stock phrases are rendered once, so they play with no delay
             threading.Thread(target=tts.prewarm, args=(ACKS,), daemon=True).start()
-        ctx.say("Hommie online.")
+        project = ctx.cfg("projects").get("active", "")
+        if not os.path.isfile(os.path.join(HERE, "projects", project, "project.md")):     # that project may have been archived or deleted
+            project = ""
+        ctx.say(greeting(project))
         ctx.on("say", self.remember)
         ctx.confirm = lambda: is_yes(ears.hear(max_wait=self.cfg["confirm_seconds"]))
         ctx.wake_active, ctx.talk_now = True, False        # a UI's Talk button sets talk_now = "next phrase is for you"

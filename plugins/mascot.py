@@ -34,7 +34,7 @@ class Mascot:
         if self.proc is None or self.proc.poll() is not None:
             log = open(os.path.join(HERE, "logs", "mascot.log"), "a")
             self.proc = subprocess.Popen(["/usr/bin/python3", TOOL], stdout=log, stderr=log, preexec_fn=lambda: (_die_with_parent(), os.nice(10)),       # the voice gets the CPU first
-                                         env={**os.environ, "GDK_BACKEND": "x11"})
+                                         env={**os.environ, "GDK_BACKEND": "x11", "HOMMIE_URL": getattr(self.ctx, "ui_url", "")})
         for _ in range(40):
             time.sleep(0.15)
             try:

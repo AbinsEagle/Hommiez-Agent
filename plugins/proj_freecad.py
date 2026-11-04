@@ -39,5 +39,6 @@ def setup(ctx):
         "doc.removeObject(o.Name)), then build with Part (makeBox, makeCylinder, cut, fuse, fillet) or PartDesign, show each "
         "result with doc.addObject('Part::Feature', 'Name').Shape = shape, keep dimensions as variables at the top, then "
         f"doc.saveAs('{d}/<name>.FCStd') and shape.exportStep('{d}/<name>.step'), and print the volume and bounding box to check "
-        "the size. Units are millimetres. If the output says ERROR, read it, fix the script and run it again. Then say in one or "
-        "two sentences what changed.")
+        "the size. Units are millimetres. If the output says ERROR, read it, fix the script and run it again. But if the error "
+        "says FreeCAD's Flatpak is broken or did not connect, tell the user once in one sentence and stop: do not retry, and do "
+        "not try other ways to start FreeCAD. Then say in one or two sentences what changed.")

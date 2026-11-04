@@ -96,12 +96,12 @@ class Router:
 
     def _call(self, url, key, nice, model, msgs, stream):
         """One streamed request. Returns (assistant message dict, error text or None)."""
-        body = {"model": model, "messages": msgs, "stream": True, "tools": SCHEMAS}
+        body = {"model": model, "messages": msgs, "stream": True, "tools": SCHEMAS, "stream_options": {"include_usage": True}}
         if model.startswith(("openai/gpt-oss", "gemini-3")):
             body["reasoning_effort"] = "low"                   # a voice reply shouldn't think for ten seconds
         req = urllib.request.Request(url, json.dumps(body).encode(), {
             "Authorization": f"Bearer {key}", "Content-Type": "application/json", "User-Agent": "hommie/1.0"})
-        text, calls = [], []
+        text, calls, used = [], [], None
         try:
             try:
                 resp = urllib.request.urlopen(req, timeout=90)
@@ -116,8 +116,13 @@ class Router:
                     if not line.startswith("data:") or line.endswith("[DONE]"):
                         continue
                     try:
-                        delta = json.loads(line[5:])["choices"][0].get("delta") or {}
-                    except (ValueError, KeyError, IndexError):
+                        chunk = json.loads(line[5:])
+                    except ValueError:
+                        continue
+                    used = chunk.get("usage") or (chunk.get("x_groq") or {}).get("usage") or used     # the last chunk carries the counts
+                    try:
+                        delta = chunk["choices"][0].get("delta") or {}
+                    except (KeyError, IndexError, TypeError):
                         continue
                     if delta.get("content"):
                         text.append(delta["content"])
@@ -140,6 +145,9 @@ class Router:
         except (urllib.error.URLError, OSError) as e:
             self.ctx.log(f"{nice} failed: {e}")
             return None, f"I couldn't reach {nice}. Check the internet, or say use Claude."
+        if used:
+            self.ctx.emit("usage", provider=nice.lower(), model=model, input=used.get("prompt_tokens", 0),
+                          output=used.get("completion_tokens", 0), cost=0.0)
         msg = {"role": "assistant", "content": "".join(text)}
         if calls:
             msg["tool_calls"] = calls

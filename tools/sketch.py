@@ -1,13 +1,14 @@
 #!/usr/bin/python3
 """Sketch layer for Hommie: freezes the screenshot it is given, shows it full screen on the monitor under the mouse, and lets
-you mark it up with basic shapes (numbered pins with a note, arrows, rectangles, circles, lines, free drawing, text), type
+you mark it up with basic shapes (numbered pins with a note, arrows, rectangles, circles, lines, splines, free drawing, text), type
 a message and press Submit. Run by plugins/sketch.py with the SYSTEM python3 (it needs gi/GTK3) and GDK_BACKEND=x11.
 
   sketch.py <desktop.png> <out_dir>
 On Submit it writes out_dir/annotated.png (the screenshot with your marks), out_dir/clean.png (without) and out_dir/annotated.json
 (message + every shape in the pixels of those images) and exits 0. Cancel / Esc exits 2.
 
-Drawing is on a frozen picture, so what you see is exactly what the model sees. Ctrl+Z undoes, Enter in the message box submits."""
+Drawing is on a frozen picture, so what you see is exactly what the model sees. Ctrl+Z undoes, Enter in the message box submits.
+Spline: click to place points, a smooth curve runs through them; double-click or Enter finishes it, Esc drops it."""
 import json, math, os, sys
 import gi, cairo
 gi.require_version("Gtk", "3.0")
@@ -17,7 +18,7 @@ from gi.repository import Gdk, GLib, Gtk
 INK = (1.0, 0.22, 0.45)             # rose: reads on dark and light apps and is not the guide's amber
 MAXSIDE = 1600                      # the exported pictures are at most this wide
 TOOLS = [("pin", "① Pin"), ("arrow", "↗ Arrow"), ("rect", "▭ Box"), ("ellipse", "◯ Circle"), ("line", "╱ Line"),
-         ("free", "✎ Draw"), ("text", "T Text")]
+         ("spline", "〰 Spline"), ("free", "✎ Draw"), ("text", "T Text")]
 CSS = b"""
 .bar { background: rgba(24,24,30,0.88); border-radius: 14px; padding: 6px; }
 .bar button { color: #eee; background: transparent; border: none; border-radius: 9px; padding: 6px 10px; box-shadow: none; }
@@ -50,6 +51,7 @@ class Sketch(Gtk.Window):
         self.ww, self.wh = geo.width, geo.height
         self.s = self.ww / cw                                       # window pixels per image pixel
         self.tool, self.shapes, self.cur, self.editing = "pin", [], None, None
+        self.spl, self.hover = None, None                           # the spline being placed, and where the pointer is
 
         self.set_decorated(False)
         self.set_keep_above(True)
@@ -126,14 +128,27 @@ class Sketch(Gtk.Window):
     # ---- tools and input
     def set_tool(self, name):
         self.end_note(False)
+        self.end_spline(True)
         self.tool = name
+
+    def end_spline(self, keep):
+        """Finish the spline being placed: kept if it has two points or more, dropped otherwise (or when keep is False)."""
+        spl, self.spl = self.spl, None
+        if spl and keep and len(spl["pts"]) >= 2:
+            self.shapes.append(spl)
+        self.area.queue_draw()
 
     def to_img(self, ev):
         return ev.x / self.s, ev.y / self.s
 
     def on_key(self, w, ev):
+        if self.spl and self.area.has_focus() and ev.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+            self.end_spline(True)
+            return True
         if ev.keyval == Gdk.KEY_Escape:
-            if self.note.get_visible():
+            if self.spl:
+                self.end_spline(False)
+            elif self.note.get_visible():
                 self.end_note(False)
             else:
                 self.finish(2)
@@ -149,7 +164,14 @@ class Sketch(Gtk.Window):
         self.end_note(True)
         self.area.grab_focus()
         x, y = self.to_img(ev)
-        if self.tool == "pin":
+        if self.tool == "spline":
+            if ev.type == Gdk.EventType._2BUTTON_PRESS:                 # double-click: that is the last point
+                self.end_spline(True)
+            elif not self.spl:
+                self.spl = {"t": "spline", "pts": [[x, y]]}
+            elif math.hypot(x - self.spl["pts"][-1][0], y - self.spl["pts"][-1][1]) > 4 / self.s:    # the first click of a double-click is not a new point
+                self.spl["pts"].append([x, y])
+        elif self.tool == "pin":
             n = 1 + sum(1 for s in self.shapes if s["t"] == "pin")
             sh = {"t": "pin", "p": [x, y], "n": n, "note": ""}
             self.shapes.append(sh)
@@ -164,6 +186,9 @@ class Sketch(Gtk.Window):
         return True
 
     def on_motion(self, w, ev):
+        if self.spl:
+            self.hover = self.to_img(ev)
+            self.area.queue_draw()
         if self.cur:
             x, y = self.to_img(ev)
             if self.cur["t"] == "free":
@@ -208,12 +233,18 @@ class Sketch(Gtk.Window):
 
     def undo(self):
         self.end_note(False)
-        if self.shapes:
+        if self.spl:                                                 # takes back the last point of the curve being placed
+            self.spl["pts"].pop()
+            if not self.spl["pts"]:
+                self.spl = None
+            self.area.queue_draw()
+        elif self.shapes:
             self.shapes.pop()
             self.area.queue_draw()
 
     def clear(self):
         self.end_note(False)
+        self.spl = None
         self.shapes.clear()
         self.area.queue_draw()
 
@@ -257,6 +288,9 @@ class Sketch(Gtk.Window):
             for p in pts[1:]:
                 cr.line_to(*p)
             cr.stroke()
+        elif t == "spline":
+            self.spline_path(cr, sh["pts"])
+            cr.stroke()
         else:
             (x1, y1), (x2, y2) = sh["pts"]
             if t == "line":
@@ -274,6 +308,15 @@ class Sketch(Gtk.Window):
                 cr.scale(max(abs(x2 - x1) / 2, 0.01), max(abs(y2 - y1) / 2, 0.01)); cr.arc(0, 0, 1, 0, 2 * math.pi); cr.restore()
                 cr.set_source_rgba(*INK, 0.12); cr.fill_preserve(); cr.set_source_rgb(*INK); cr.stroke()
 
+    @staticmethod
+    def spline_path(cr, pts):
+        """A smooth curve through every point (Catmull-Rom turned into cubic Beziers); two points are a straight line."""
+        cr.move_to(*pts[0])
+        for i in range(len(pts) - 1):
+            p0, p1, p2, p3 = pts[max(i - 1, 0)], pts[i], pts[i + 1], pts[min(i + 2, len(pts) - 1)]
+            cr.curve_to(p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6,
+                        p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6, p2[0], p2[1])
+
     def on_draw(self, w, cr):
         cr.scale(self.s, self.s)
         unit = 1.0 / self.s
@@ -281,6 +324,14 @@ class Sketch(Gtk.Window):
         cr.paint()
         for sh in self.shapes + ([self.cur] if self.cur else []):
             self.draw_shape(cr, sh, unit)
+        if self.spl:                                                 # being placed: the curve to the pointer, and a dot on every point
+            pts = self.spl["pts"] + ([self.hover] if self.hover else [])
+            cr.set_source_rgb(*INK); cr.set_line_width(3.5 * unit); cr.set_line_cap(cairo.LINE_CAP_ROUND)
+            self.spline_path(cr, pts)
+            cr.stroke()
+            for x, y in self.spl["pts"]:
+                cr.arc(x, y, 5 * unit, 0, 2 * math.pi); cr.set_source_rgb(1, 1, 1); cr.fill_preserve()
+                cr.set_source_rgb(*INK); cr.set_line_width(2 * unit); cr.stroke()
         cr.set_source_rgb(*INK); cr.set_line_width(6 * unit)                   # a rose frame says "you are drawing, not using the app"
         cr.rectangle(0, 0, self.iw, self.ih); cr.stroke()
 
@@ -298,6 +349,8 @@ class Sketch(Gtk.Window):
             elif t == "free":
                 xs, ys = [p[0] for p in sh["pts"]], [p[1] for p in sh["pts"]]
                 out.append({"shape": "freehand", "box": r([min(xs), min(ys), max(xs), max(ys)])})
+            elif t == "spline":
+                out.append({"shape": "spline", "through": [r(p) for p in sh["pts"]]})     # the curve passes through these points, in order
             else:
                 (x1, y1), (x2, y2) = sh["pts"]
                 if t in ("arrow", "line"):
@@ -308,6 +361,7 @@ class Sketch(Gtk.Window):
 
     def submit(self):
         self.end_note(True)
+        self.end_spline(True)                                        # a curve still being placed counts
         e = min(1.0, MAXSIDE / self.iw)
         size = (int(self.iw * e), int(self.ih * e))
         for name, marks in (("clean.png", False), ("annotated.png", True)):

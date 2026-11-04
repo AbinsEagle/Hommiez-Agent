@@ -76,7 +76,12 @@ def sentences(text):
 
 class SpeechStream:
     """Speaks a reply while it is still being written: sentences are rendered and played in a pipeline, so the
-    first one starts as soon as it is complete. Needs a voice plugin with render(text) -> wav path."""
+    first one starts as soon as it is complete. Needs a voice plugin with render(text) -> wav path.
+    When the machine is too busy to render faster than she talks, she gets one to three sentences ahead first, so the speech
+    does not break up with silences between sentences."""
+    rtf = 0.0          # render time per second of speech, smoothed over replies (0.5 = twice as fast as talking)
+    SLOW, MAX_HOLD = 0.6, 9.0
+
     def __init__(self, ctx, tts):
         self.ctx, self.tts = ctx, tts
         PLAY["stop"] = False
@@ -118,13 +123,40 @@ class SpeechStream:
             if PLAY["stop"]:
                 continue
             try:
-                self.ready.put(self.tts.render(text))
+                t0 = time.perf_counter()
+                wav = self.tts.render(text)
+                self._measure(wav, time.perf_counter() - t0)
+                self.ready.put(wav)
             except Exception as e:
                 self.ctx.log(f"voice '{self.tts.name}' failed while streaming ({e})")
         self.ready.put(None)
 
+    def _measure(self, wav, took):
+        try:
+            import soundfile as sf
+            secs = sf.info(wav).duration
+        except Exception:
+            return
+        if secs < 0.3:
+            return
+        r = took / secs
+        SpeechStream.rtf = r if SpeechStream.rtf == 0 else 0.6 * SpeechStream.rtf + 0.4 * r
+        if r > 0.8:
+            self.ctx.log(f"voice rendered at {r:.1f}x talking time: the machine is busy (low memory or CPU)")
+
+    def _lead(self):
+        """How many sentences must be ready before she starts, given how slowly this machine renders speech."""
+        r = SpeechStream.rtf
+        return 0 if r <= self.SLOW else 1 if r <= 1.0 else 2 if r <= 2.0 else 3
+
     def _play(self):
+        first = True
         while (wav := self.ready.get()) is not None:
+            if first and self._lead():                          # slow machine: get sentences ahead of the audio so it does not stutter
+                end = time.monotonic() + self.MAX_HOLD
+                while self.ready.qsize() < self._lead() and time.monotonic() < end and not PLAY["stop"]:
+                    time.sleep(0.05)                            # (the end-of-reply marker counts, so a short reply never waits for nothing)
+            first = False
             play_wav(wav)
             self.played += 1
 

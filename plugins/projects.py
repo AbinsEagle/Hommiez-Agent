@@ -142,6 +142,7 @@ class Projects:
             if self.repo and os.path.isdir(self.repo):
                 ctx.add_dir(self.repo)
         self.cfg["active"] = name
+        ctx.emit("project", name=name)                         # the window swaps to this project's chat
         if brain is not None:
             brain.session = _read(self._session_file(name), 200) or None if name else None
             brain.close()                                      # the next request starts with this project's instructions

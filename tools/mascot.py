@@ -8,7 +8,7 @@ Messages arrive as JSON lines on the unix socket $XDG_RUNTIME_DIR/hommie-mascot.
   {"state": "idle" | "listening" | "thinking" | "speaking"}   {"level": 0.0-1.0}  (mic loudness, for the ripples)
   {"show": true | false}   {"quit": true}
 Drag it with the left mouse button (the spot is remembered); right-click for Hide / Quit."""
-import json, math, os, random, socket, threading, time
+import json, math, os, random, shutil, socket, subprocess, threading, time
 import gi, cairo
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
@@ -163,9 +163,12 @@ class Clip(Gtk.Window):
         self.init_motion()
         self.set_default_size(int(W * self.k), int(H * self.k))
         self.set_resizable(False)
-        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK)
+        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK | Gdk.EventMask.POINTER_MOTION_MASK)
+        self.press, self.last_click = None, 0.0
         self.connect("draw", self.on_draw)
         self.connect("button-press-event", self.on_press)
+        self.connect("button-release-event", self.on_release)
+        self.connect("motion-notify-event", self.on_motion)
         self.connect("configure-event", self.on_moved)
         self.state, self.level, self.shown, self.save_id = "idle", 0.0, True, None
         self.t0 = time.time()
@@ -223,10 +226,33 @@ class Clip(Gtk.Window):
 
     def on_press(self, w, ev):
         if ev.button == 1:
-            self.begin_move_drag(1, int(ev.x_root), int(ev.y_root), ev.time)
+            self.press = (ev.x_root, ev.y_root)               # not a drag until the pointer really moves: a plain click opens the window
         elif ev.button == 3:
             self.menu.popup_at_pointer(ev)
         return True
+
+    def on_motion(self, w, ev):
+        if self.press and (abs(ev.x_root - self.press[0]) > 5 or abs(ev.y_root - self.press[1]) > 5):
+            x, y, self.press = self.press[0], self.press[1], None
+            self.begin_move_drag(1, int(x), int(y), ev.time)
+        return True
+
+    def on_release(self, w, ev):
+        if ev.button == 1 and self.press:
+            self.press = None
+            now = time.time()
+            if now - self.last_click < 0.4:                   # double-click opens the window; a single click does nothing
+                self.last_click = 0.0
+                self.open_main_window()
+            else:
+                self.last_click = now
+        return True
+
+    def open_main_window(self):
+        """Bring up Hommie's main window: raises the one that is open, or opens it (tools/hommie_window.py decides)."""
+        url = os.environ.get("HOMMIE_URL") or "http://127.0.0.1:8765/"
+        subprocess.Popen(["/usr/bin/python3", os.path.join(HERE, "tools", "hommie_window.py"), url],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
     # ---- messages from Hommie (always on the GTK thread)
     def handle(self, msg):

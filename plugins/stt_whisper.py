@@ -6,7 +6,7 @@ from hommie.core import AUDIO, PLAY_HOOKS
 
 PRIORITY = 35
 REQUIRES = ["faster_whisper", "numpy"]
-DEFAULTS = {"model": "small.en", "end_silence": 0.85, "threads": 4,
+DEFAULTS = {"model": "small.en", "end_silence": 0.85, "threads": 4, "beam": 4,
             "barge_in": True, "barge_gate": 400}   # talk over her to stop her (only with the echo canceller running)
 UI_TITLE = "Listening"
 UI = [{"key": "end_silence", "label": "Pause that ends a sentence (s)", "type": "range", "min": 0.3, "max": 1.2, "step": 0.05},
@@ -150,11 +150,13 @@ class Listener:
             from faster_whisper import WhisperModel
             print("  (loading speech model...)", flush=True)
             self.model = WhisperModel(self.cfg["model"], device="cpu", compute_type="int8", cpu_threads=self.cfg["threads"])
+            list(self.model.transcribe(np.zeros(RATE, np.float32), language="en", beam_size=1)[0])   # warm-up: the first real phrase is not slow
         return self.model
 
     def transcribe(self, audio):
-        segs, _ = self.load().transcribe(audio, language="en", beam_size=1, vad_filter=True, condition_on_previous_text=False,
-                                         initial_prompt="Hey Hommie. Hommiez kitchen prep stool, FreeCAD, Abins, drawer, hinge, fillet, rubberwood, Kerala.")
+        segs, _ = self.load().transcribe(audio, language="en", beam_size=self.cfg["beam"], vad_filter=True, condition_on_previous_text=False,
+                                         initial_prompt="Hey Hommie. Hommiez kitchen prep stool, FreeCAD, Abins, drawer, hinge, fillet, rubberwood, Kerala.",
+                                         hotwords="Hommie Hommiez FreeCAD Abins")
         # drop what Whisper invents from noise ("Thank you.", "you"): it is very unsure of those segments
         return " ".join(s.text.strip() for s in segs if s.no_speech_prob < 0.6 and s.avg_logprob > -1.0).strip()
 

@@ -26,6 +26,8 @@ class WebUI:
         self.stats = {"replies": 0, "last": None, "total": 0.0, "t0": None, "since": time.time()}
         self.lock, self.url, self.server = threading.Lock(), "", None
         self.watch_window, self.seen_client, self.gone_since = False, False, None   # --ui: quit when the window is closed
+        self.project, self.project_seen = "", False
+        ctx.on("project", self._project)
         ctx.on("heard", self._heard)
         ctx.on("reply", self._reply)
         ctx.on("say", self._say)
@@ -37,7 +39,35 @@ class WebUI:
     # ── events from Hommie -> browser ──
     def _add(self, role, text):
         self.history.append({"role": role, "text": text})
+        self._save_chat()
         self.broadcast({"type": "msg", "role": role, "text": text})
+
+    # one chat per project, kept in projects/<name>/chat.json so it survives a restart and a switch
+    def _chat_file(self, name):
+        return os.path.join(HERE, "projects", name, "chat.json") if name else os.path.join(HERE, "logs", "chat-no-project.json")
+
+    def _save_chat(self):
+        try:
+            with open(self._chat_file(self.project), "w", encoding="utf-8") as f:
+                json.dump(list(self.history), f)
+        except OSError:
+            pass
+
+    def _project(self, name="", **kw):
+        name = name or ""
+        if name == self.project and self.project_seen:
+            return
+        carry = list(self.history) if not self.project_seen and not self.project else []   # the first project is applied after the first words arrive
+        self._save_chat()
+        self.project, self.project_seen = name, True
+        try:
+            with open(self._chat_file(name), encoding="utf-8") as f:
+                old = json.load(f)
+        except (OSError, ValueError):
+            old = []
+        self.history = collections.deque((old + carry)[-100:], maxlen=100)
+        self._save_chat()
+        self.broadcast(self.snapshot())
 
     def _heard(self, text, **kw):
         self.stats["t0"] = time.time()
@@ -495,15 +525,13 @@ def _spec(mod):
     return spec if isinstance(spec, list) else []
 
 def open_window(url):
-    """Open the UI in its own app-style window if a Chromium-family browser exists, else the default browser."""
-    for exe in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "brave-browser", "brave"):
-        path = shutil.which(exe)
-        if path:
-            subprocess.Popen([path, f"--app={url}", "--window-size=1440,880"], stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL, start_new_session=True,
-                             preexec_fn=lambda: os.nice(10))       # the window is lower priority than the voice, so speech does not stutter
-            return
-    webbrowser.open(url)
+    """Open the UI once, in its own app-style window on a quarter of the screen (or raise it if it is already open)."""
+    tool = os.path.join(HERE, "tools", "hommie_window.py")
+    if os.path.exists("/usr/bin/python3") and os.path.exists(tool):
+        subprocess.Popen(["/usr/bin/python3", tool, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True, preexec_fn=lambda: os.nice(10))     # lower priority than the voice, so speech does not stutter
+    else:
+        webbrowser.open(url)
 
 class UiMode:
     """--ui: open the window, then run hands-free if the wake mode and a microphone are available."""

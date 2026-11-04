@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Screen-guide overlay for Hommie: a transparent, always-on-top, click-through window that draws a highlight box, a
+"""Screen-guide overlay for Hommie (covers every monitor as one big window): a transparent, always-on-top, click-through window that draws a highlight box, a
 numbered label and a ghost cursor over whatever app is underneath. Run by plugins/guide.py with the SYSTEM python3
 (it needs gi/GTK3, which the venv doesn't have) and GDK_BACKEND=x11, because on KDE Wayland only an X11 (XWayland)
 override-redirect window can sit above everything at absolute coordinates without taking clicks or focus.
@@ -23,7 +23,12 @@ IDLE_HIDE = 600                     # hide itself after 10 minutes with no comma
 class Overlay(Gtk.Window):
     def __init__(self):
         super().__init__(type=Gtk.WindowType.POPUP)           # override-redirect: no WM placement, focus or decoration
-        geo = Gdk.Display.get_default().get_monitor(0).get_geometry()
+        disp = Gdk.Display.get_default()                      # one window across ALL monitors, so a step can sit on any of them
+        rects = [disp.get_monitor(i).get_geometry() for i in range(disp.get_n_monitors())]
+        gx, gy = min(r.x for r in rects), min(r.y for r in rects)
+        geo = Gdk.Rectangle()
+        geo.x, geo.y = gx, gy
+        geo.width, geo.height = max(r.x + r.width for r in rects) - gx, max(r.y + r.height for r in rects) - gy
         self.W, self.H = geo.width, geo.height
         self.set_visual(self.get_screen().get_rgba_visual())
         self.set_app_paintable(True)

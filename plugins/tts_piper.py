@@ -1,4 +1,4 @@
-"""Backup voice: Piper (local). Used only if the Kokoro plugin is missing or fails."""
+"""Light voice: Piper (local). The backup while the natural voice loads, and a main voice you can pick in Settings, Models."""
 import os
 from hommie.core import HERE, play_wav, pronounce, temp_wav
 
@@ -10,7 +10,9 @@ class Piper:
     def __init__(self):
         self.v = None
 
-    def speak(self, text):
+    def render(self, text):
+        """Text -> path of a wav (the caller plays and deletes it). Piper renders about 2.5x faster than she talks, even
+        on this laptop, so it is the light voice: the natural voice's backup, or her main voice when you pick it."""
         import wave
         if self.v is None:
             from piper import PiperVoice
@@ -18,7 +20,10 @@ class Piper:
         wav = temp_wav()
         with wave.open(wav, "wb") as w:
             self.v.synthesize_wav(pronounce(text), w)
-        play_wav(wav)
+        return wav
+
+    def speak(self, text):
+        play_wav(self.render(text))
 
 def setup(ctx):
     if not os.path.exists(os.path.join(HERE, "voices", VOICE_FILE)):

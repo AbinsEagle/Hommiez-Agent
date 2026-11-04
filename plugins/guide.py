@@ -10,7 +10,12 @@ seen, so say "next" or "done". Also: "repeat" shows the step again, "stop the gu
 
 Privacy: a screenshot goes to Gemini (Google) only for each step of a guide you asked for, never in the background, and
 Hommie says "looking at your screen" first. Needs: spectacle (KDE), the system python3 with GTK3 (tools/overlay.py),
-GEMINI_API_KEY, and Pillow in the venv. Delete this file and the feature is gone."""
+GEMINI_API_KEY, and Pillow in the venv. Delete this file and the feature is gone.
+
+All screens: the screenshot is the whole desktop (every monitor), and the overlay is one window across every monitor, so a
+step can be on any screen. Besides the click-by-click guide there is a plain "look" mode for showing her your screen
+("look at my screen", "check my screens", "I'll show you some Pinterest ideas"): she sees every monitor, once, and talks
+about it. Nothing is watched in the background."""
 import json, os, re, socket, subprocess, threading, time
 from hommie import vision
 from hommie.core import HERE
@@ -89,6 +94,20 @@ class Guide:
         img = vision.capture()
         res, err = vision.look(img, goal, history, event, self.cfg["model"])
         return img, res, err
+
+    def look(self, request):
+        """Plain look at every screen, then talk about it. One screenshot, sent once, nothing kept."""
+        def work():
+            try:
+                self.overlay(cmd="hide")
+                time.sleep(0.35)
+                shots = vision.monitors(vision.capture())
+                reply, err = vision.view(shots, request, self.cfg["model"])
+                self.ctx.say(err or reply or "I couldn't see anything useful.")
+            except Exception as e:
+                self.ctx.log(f"screen look failed: {type(e).__name__}: {e}")
+                self.ctx.say("I couldn't look at your screen.")
+        threading.Thread(target=work, daemon=True).start()
 
     def _run(self, goal):
         history, event, n = [], "This is the first step.", 0
@@ -191,6 +210,10 @@ def setup(ctx):
         g.start(goal_of(m, text))
         return "Looking at your screen."
 
+    def look_cmd(m, text):
+        g.look(text)
+        return "Looking at your screens."
+
     def active_only(fn):
         return lambda m, text: fn(m, text) if g.active else None
 
@@ -211,6 +234,12 @@ def setup(ctx):
     start_words = (r"guide me|walk me through|on (?:my )?screen|highlight|point (?:me )?(?:to|at)|show me where|"
                    r"where (?:do i|can i) (?:click|find|go)|where(?:'s| is| are) the .{1,40}?(?:tool|button|menu|option|icon|panel|tab|setting)")
     ctx.command(rf"\b(?:{start_words})\b\s*(?P<goal>.*)", start_cmd, "guide_start", priority=74)
+    # plain "look at my screen(s)": no clicking steps, just see everything and talk about it (inspiration, a design, a page)
+    look_words = (r"(?:take a |have a |a )?(?:look|see|check|view|watch|peek)\b.{0,25}?\b(?:screens?|monitors?|displays?)|"
+                  r"(?:i(?:'ll|'m going to| will| want to|'d like to)? ?)?show(?:ing)? (?:you )?(?:my |the |all )?(?:screens?|monitors?|displays?)|"
+                  r"what(?:'s| is| are) on (?:my |the |all )?(?:screens?|monitors?|displays?)|"
+                  r"(?:i(?:'ll| will)|let me|can i) show (?:you )?.{0,40}")
+    ctx.command(rf"^(?!.*\b(?:guide|walk me|click|where|how do i)\b).*\b(?:{look_words})", look_cmd, "guide_look", priority=75)
     ctx.command(r"^\W*(?:next(?: step)?|done|i(?:'?ve)? (?:did it|clicked it|done it)|finished|got it|okay,? done|ok,? done)\W*$",
                 active_only(next_cmd), "guide_next", priority=88)
     ctx.command(r"^\W*(?:repeat|again|say that again|show me again|where(?:'s| is) (?:it|that))\W*$",

@@ -20,6 +20,7 @@ class Brain:
     def __init__(self, ctx, cfg):
         self.ctx, self.cfg = ctx, cfg
         self.proc, self.session, self.allow, self.model = None, None, (), None
+        self.spent = 0.0                                   # total_cost_usd at the last result (only used by older CLIs)
         self.streams, self.last_spoken = True, False      # streams: ask() can hand text to a SpeechStream as it arrives
 
     def _start(self, extra_allow):
@@ -64,11 +65,30 @@ class Brain:
                     if delta.get("type") == "text_delta":
                         on_text(delta.get("text", ""))
                 if e.get("type") == "result":
+                    self._report(e)
                     return e.get("result", ""), e.get("permission_denials") or []
         except (BrokenPipeError, OSError):
             pass
         self.close()
         return "Sorry, I lost my connection to Claude. Try that again.", []
+
+    def _report(self, e):
+        """Tell whoever is counting (the usage plugin) what this turn used. Never lets a bad number break a reply."""
+        try:
+            per = e.get("model_usage_since_last_result")
+            if per:
+                for model, u in per.items():
+                    self.ctx.emit("usage", provider="claude", model=model, input=u.get("inputTokens", 0), output=u.get("outputTokens", 0),
+                                  cache_read=u.get("cacheReadInputTokens", 0), cache_write=u.get("cacheCreationInputTokens", 0),
+                                  cost=u.get("costUSD", 0.0))
+            else:                                              # an older CLI: this turn's totals, and the cost since the last result
+                u, total = e.get("usage") or {}, e.get("total_cost_usd") or 0.0
+                self.ctx.emit("usage", provider="claude", model=self.cfg["model"], input=u.get("input_tokens", 0),
+                              output=u.get("output_tokens", 0), cache_read=u.get("cache_read_input_tokens", 0),
+                              cache_write=u.get("cache_creation_input_tokens", 0), cost=max(0.0, total - self.spent))
+                self.spent = total
+        except Exception:
+            pass
 
     def ask(self, text, stream=None):
         self.last_spoken = False

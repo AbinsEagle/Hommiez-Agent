@@ -1,5 +1,5 @@
 """Mark up the screen: say "annotate", "mark this up" or "draw on my screen" (or press the Annotate button in the window).
-Hommie freezes your screen, you draw on it with basic shapes (numbered pins with notes, arrows, boxes, circles, lines, free
+Hommie freezes your screen, you draw on it with basic shapes (numbered pins with notes, arrows, boxes, circles, lines, splines, free
 drawing, text), type what should change and press Submit. She then reads the FreeCAD model (every object, its size, where it
 sits on screen, what you have selected) and changes the model script to match, in the one open FreeCAD window.
 
@@ -33,7 +33,8 @@ object a mark is on, and trust the picture over the numbers if they disagree. se
 How to work:
 1. Open the annotated screenshot with the Read tool and look at it first.
 2. Work out what each mark means: a pin points at an object or spot and its note says what to do, a box or circle is a region, an
-   arrow is a direction or a move, a line is a length or an edge, text is a label or instruction. The message ties them together.
+   arrow is a direction or a move, a line is a length or an edge, a spline is a curved edge or profile that passes through
+   its listed points in order, text is a label or instruction. The message ties them together.
 3. If it is truly ambiguous which part or how much, ask ONE short question and change nothing. Otherwise do not ask.
 4. Change the model by editing the existing script for this model (never a new copy) and running it with send.py, as usual. Keep
    every dimension a named variable. Check the printed size after the run.
