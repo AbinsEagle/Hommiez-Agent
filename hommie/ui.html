@@ -119,6 +119,7 @@ aside#panel.tile{position:static;transform:none;width:auto;border-radius:16px;pa
   <section class="state">
    <canvas id="stage" aria-hidden="true"></canvas>
    <div id="label" class="slabel">idle</div>
+   <button class="btn filled" id="stop" type="button" hidden style="margin-top:8px">■ Stop</button>
    <div id="heard" class="heard" aria-live="polite"></div>
    <div id="lat" class="lat"></div>
   </section>
@@ -152,7 +153,7 @@ const NAMES={idle:"ready",listening:"listening",thinking:"thinking",speaking:"sp
 let micOn=true;
 function setMic(on){micOn=on;const b=$("#power");b.textContent=on?"Stop mic":"Start mic";b.setAttribute("aria-pressed",on);b.classList.toggle("off",!on);setState(state)}
 function setState(s){state=s;const t=!micOn&&s!=="speaking"&&s!=="thinking"?"mic off":NAMES[s]||s;$("#label").textContent=t;$("#mode").textContent=t;$("#status").textContent=online?t:"reconnecting…";
- $("#mic").setAttribute("aria-pressed",s==="listening");$("#dot").classList.toggle("off",!online);$("#onl").textContent=online?"Online":"Offline";
+ $("#stop").hidden=s!=="speaking";$("#mic").setAttribute("aria-pressed",s==="listening");$("#dot").classList.toggle("off",!online);$("#onl").textContent=online?"Online":"Offline";
  for(const p of ["live","live2"]){$("#"+p).classList.toggle("off",!online);$("#"+p).textContent=online?"LIVE":"OFFLINE"}}
 
 /* ---------- activity feed ---------- */
@@ -244,6 +245,7 @@ $("#f").onsubmit=async e=>{e.preventDefault();const t=$("#text").value.trim();
   const r=await post("/api/image",{images:urls,text:t});if(!r.ok){let m="I couldn't take that image.";try{m=(await r.json()).error||m}catch(x){}addNote(m)}return}
  if(t){post("/api/say",{text:t});$("#text").value=""}};
 $("#mic").onclick=()=>post("/api/listen");
+$("#stop").onclick=()=>post("/api/stop");$("#stage").onclick=()=>{if(state==="speaking")post("/api/stop")};
 $("#power").onclick=()=>post("/api/mic",{on:!micOn});
 $("#yes").onclick=()=>confirmId&&post("/api/confirm",{id:confirmId,ok:true});$("#no").onclick=()=>confirmId&&post("/api/confirm",{id:confirmId,ok:false});
 const layout_=document.querySelector(".layout"),gear=$("#gear");

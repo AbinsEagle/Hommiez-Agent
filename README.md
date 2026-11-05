@@ -40,6 +40,8 @@ Settings are saved to `settings.json` (created on first change, not in git).
 | audio_aec | echo-free mic + interrupting her (barge-in) | she can't hear you while talking |
 | ui_web | web UI: orb, chat, settings panel, plugin toggles (`--ui`) | no UI; everything else unchanged |
 | guide | screen guide: highlights the next thing to click in any app (see below) | no screen guide |
+| sketch | annotate the screen with pins, arrows, boxes, circles, lines, splines, free drawing and text (see below) | no annotation |
+| mascot | the desktop character; double-click it for the main window (see below) | no character |
 
 ## Choosing the brain (Claude, Groq, Gemini)
 Pick who answers in the web UI: Settings, **Brain**, **Who answers**. Or say or type it:
@@ -97,6 +99,36 @@ to it (an overlay, so it never steals clicks) and says the step aloud. Then you 
 - Needs: KDE `spectacle`, the *system* `python3` with GTK3 (`tools/overlay.py`, run through XWayland because KDE Wayland blocks normal
   always-on-top windows), Pillow in the venv (`pip install pillow`), and the `claude` CLI (or `GEMINI_API_KEY`).
 - Not done: moving the real mouse pointer (needs `ydotool` + membership of the `input` group; the ghost cursor shows the way instead).
+
+## The window, the orb and the character
+- **Main window:** double-click the desktop character (a single click does nothing; dragging moves it). `tools/hommie_window.py` opens the web UI
+  as an app-style Chromium/Brave window in its own profile (`~/.config/hommie-window`), full screen height and a quarter of the screen width on the
+  right edge (a short KWin script places it, because KDE Wayland won't let an app place its own window). If the window is already open it is raised,
+  never duplicated. Closing the window quits Hommie when she was started from the icon.
+- **The orb:** the state indicator in the web UI is a glowing ring with an eye. Idle: it breathes. Listening: the ring swells and ripples with your voice.
+  Thinking: a bright arc circles it. Speaking: it pulses. It follows reduced-motion settings.
+- **Stop:** while she speaks a **Stop** button appears under the orb (clicking the orb does the same). It cuts her off like talking over her does
+  (`/api/stop` in `plugins/ui_web.py`). It does not cancel a reply she is still thinking about.
+- **Icon:** `assets/icon/hommie.svg` (a ring with a kitchen stool) is the launcher icon (`Icon=hommie` in the two `.desktop` files, installed into
+  `~/.local/share/icons/hicolor`) and the window favicon. `assets/` is not in git, so copy it with the project.
+
+## Annotate the screen (sketch)
+Say "annotate" / "mark this up" or press Annotate. Hommie freezes the screen; draw on it, type what should change, press Submit, and she reads the open
+FreeCAD model and edits the model script to match. Tools: Pin (numbered, with a note), Arrow, Box, Circle, Line, **Spline**, Draw, Text.
+- **Spline:** click to place points; a smooth curve passes through them and previews to the pointer. Double-click or Enter finishes it, Esc drops it,
+  Ctrl+Z takes back the last point. Submit or switching tool finishes a curve in progress. Hommie receives the points in order (`through`) and treats it
+  as a curved edge or profile. She can only fit a curve through those points if the model script has a spline or sketch feature to change.
+- Needs KDE `spectacle`, the system `python3` with GTK3 (`tools/sketch.py`), Pillow in the venv. The screenshot goes to the brain only after Submit.
+
+## Listening (speech to text)
+`plugins/stt_whisper.py` keeps one microphone stream open, cuts it into phrases by loudness and transcribes each phrase locally with faster-whisper.
+Settings (`stt_whisper` in `settings.json`, or Settings, **Listening**): `model` (`tiny.en` fast, `base.en`, `small.en` accurate), `beam` (decode
+effort, default 4; 1 is fastest and least accurate), `threads` (default 4), `end_silence` (pause that ends a sentence), `barge_in` and `barge_gate`.
+- Accuracy: the prompt and `hotwords` list your words (Hommie, Hommiez, FreeCAD, Abins). Add yours in `transcribe()`. The model loads and runs a
+  one-second warm-up first so the first phrase is not slow.
+- Slow transcription means a busy CPU (the log line `timing: transcribed ...` shows it). Wait for VS Code/Pylance indexing to finish, or use `base.en`.
+- Talking over her only works if the mic is loud enough: the mic input volume must be high (aim for 80-100%, `wpctl set-volume @DEFAULT_AUDIO_SOURCE@ 0.9`)
+  and `audio_aec` must be running. The log line `no barge-in: mic level ... gate ...` shows why it did not trigger: your voice has to cross the gate.
 
 ## Add a feature
 Copy `plugins/_example.py` to `plugins/cmd_whatever.py` and edit. No other file changes.

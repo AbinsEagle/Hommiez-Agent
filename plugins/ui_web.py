@@ -431,6 +431,8 @@ class WebUI:
                     ui.request(str(body["text"]).strip()[:2000])
                 elif path == "/api/listen":
                     ui.listen_once()
+                elif path == "/api/stop":                          # the Stop button: cut her off, same as talking over her
+                    ui.ctx.barge_in()
                 elif path == "/api/mic" and hasattr(ui.ctx, "set_mic"):
                     ui.ctx.set_mic(bool(body.get("on")))
                 elif path == "/api/confirm":
