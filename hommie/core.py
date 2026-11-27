@@ -6,7 +6,12 @@ A plugin is a .py file in plugins/ with (all optional except setup):
     PRIORITY = 50                  # load order, lower loads first (default 50)
     REQUIRES = ["some_pip_module"] # skipped with a note if any of these can't be imported
     def setup(ctx): ...            # wire yourself in using the ctx API below
-    def teardown(ctx): ...         # optional cleanup on exit
+    def teardown(ctx): ...         # optional cleanup on exit (and when a lazy module is switched off)
+    LAZY = True                    # optional: stay unloaded until switched on (button, "start X", or a TRIGGERS match)
+    LABEL = "My feature"           # optional: name shown on the module chip
+    TRIGGERS = [r"\bmy phrase\b"]  # optional (lazy): sentences that wake it; the sentence is then handled normally
+    def RAM(ctx): ...              # optional (lazy): extra MB used outside this process (a child process)
+    def SWITCH_OFF(ctx): ...       # optional (lazy): runs only when the module is switched off by hand (not when Hommie quits)
 
 Add a feature = drop a file in plugins/. Remove it = delete the file (or rename it with a leading "_",
 or set  "plugins": {"my_feature": false}  in settings.json). Nothing else needs to change.
@@ -264,6 +269,9 @@ class Context:
         self.persona_parts, self.allowed, self.denied, self.dirs = [], [], [], []
         self._context = []                   # functions text -> extra context for the brain (or None)
         self.plugins = {}                    # name -> (module, status)
+        self._paths, self._owned, self._ram = {}, {}, {}   # plugin file, what each plugin registered, MB it added
+        self._cur = None                     # the plugin whose setup() is running: everything it registers is tagged with it
+        self._modlock = threading.RLock()    # one switch-on/off at a time
         self.confirm = lambda: False         # a "mode" plugin replaces this with a voice/keyboard yes-no
         self.quit_requested = self.sleep_requested = self.barged = False
         self.lock = threading.RLock()        # one request/utterance at a time, whichever front end it came from
@@ -274,8 +282,13 @@ class Context:
         return self.settings.section(name, defaults)
 
     # services
+    def _own(self, kind, item):
+        if self._cur:
+            self._owned.setdefault(self._cur, []).append((kind, item))
+
     def provide(self, kind, obj, name, priority=0):
         obj.name = getattr(obj, "name", name)
+        self._own("service", (kind, obj))
         self._services.setdefault(kind, []).append((priority, name, obj))
         self._services[kind].sort(key=lambda x: -x[0])
 
@@ -291,10 +304,13 @@ class Context:
     # commands
     def command(self, pattern, fn, name, priority=0):
         rx = re.compile(pattern, re.I) if isinstance(pattern, str) else pattern
-        self._commands.append((priority, name, rx, fn))
+        entry = (priority, name, rx, fn)
+        self._own("command", entry)
+        self._commands.append(entry)
 
     # events
     def on(self, event, fn):
+        self._own("on", (event, fn))
         self._handlers.setdefault(event, []).append(fn)
 
     def emit(self, event, **data):
@@ -309,24 +325,30 @@ class Context:
 
     # claude instructions / permissions
     def persona(self, text):
+        self._own("persona", text)
         self.persona_parts.append(text)
 
     def allow(self, rule):
         if rule not in self.allowed:
+            self._own("allow", rule)
             self.allowed.append(rule)
 
     def deny(self, rule):
         """Block a Claude tool pattern for good (deny beats allow), e.g. ctx.deny("Edit(//path/**)")."""
         if rule not in self.denied:
+            self._own("deny", rule)
             self.denied.append(rule)
 
     def add_context(self, fn, name="context"):
         """Register fn(text) -> str | None. Whatever it returns is shown to the brain alongside the user's request
         (e.g. matching notes from a knowledge base). Return None when you have nothing relevant."""
-        self._context.append((name, fn))
+        entry = (name, fn)
+        self._own("context", entry)
+        self._context.append(entry)
 
     def add_dir(self, path):
         if path not in self.dirs:
+            self._own("dir", path)
             self.dirs.append(path)
 
     def barge_in(self):
@@ -367,9 +389,8 @@ class Context:
         with self.lock:
             return self._handle(text, echo)
 
-    def _handle(self, text, echo):
-        """Run one request: local commands first, then the brain. Returns the reply text (not yet spoken)."""
-        self.emit("heard", text=text, echo=echo)
+    def _run_commands(self, text):
+        """The first local command that matches and answers. None if no command wants it."""
         for _, name, rx, fn in sorted(self._commands, key=lambda c: -c[0]):
             m = rx.search(text)
             if not m:
@@ -382,6 +403,14 @@ class Context:
             if reply is not None:
                 self.emit("reply", text=reply, source=name)
                 return reply
+        return None
+
+    def _handle(self, text, echo):
+        """Run one request: local commands first, then the brain. Returns the reply text (not yet spoken)."""
+        self.emit("heard", text=text, echo=echo)
+        reply = self._run_commands(text)
+        if reply is not None:
+            return reply
         brain = self.service("brain")
         if brain is None:
             return "I don't have a brain plugin loaded, so I can only run built-in commands."
@@ -411,6 +440,13 @@ class Context:
         return "" if (spoken or barged) else reply
 
     # plugin loading
+    @staticmethod
+    def _import(path, name):
+        spec = importlib.util.spec_from_file_location("hommie_plugin_" + name, path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
     def load_plugins(self):
         enabled = self.cfg("plugins")
         files = sorted(f for f in os.listdir(self.plugin_dir) if f.endswith(".py") and not f.startswith("_"))
@@ -419,13 +455,14 @@ class Context:
             path = os.path.join(self.plugin_dir, f)
             fallback = f[:-3]
             try:
-                spec = importlib.util.spec_from_file_location("hommie_plugin_" + fallback, path)
-                mod = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(mod)
+                mod = self._import(path, fallback)
             except Exception as e:
                 self.plugins[fallback] = (None, f"failed to import: {e}")
                 continue
-            mods.append((getattr(mod, "PRIORITY", 50), getattr(mod, "NAME", fallback), mod))
+            name = getattr(mod, "NAME", fallback)
+            self._paths[name] = path
+            mods.append((getattr(mod, "PRIORITY", 50), name, mod))
+        modules = self.cfg("modules")                         # modules[name] = True: a lazy module that starts with Hommie
         for _, name, mod in sorted(mods, key=lambda m: (m[0], m[1])):
             if name in enabled and enabled[name] is False:
                 self.plugins[name] = (mod, "disabled in settings")
@@ -434,16 +471,140 @@ class Context:
             if missing:
                 self.plugins[name] = (mod, "skipped, missing: " + ", ".join(missing))
                 continue
+            if getattr(mod, "LAZY", False) and modules.get(name) is not True:
+                self._park(name, mod)
+                continue
+            self._start(name, mod)
+
+    @staticmethod
+    def _rss_mb():
+        try:
+            with open("/proc/self/statm") as f:
+                return int(f.read().split()[1]) * os.sysconf("SC_PAGE_SIZE") / 1e6
+        except Exception:
+            return 0.0
+
+    def _start(self, name, mod):
+        """Run mod.setup(). Whatever it registers is tagged with its name so it can be taken away again."""
+        before = self._rss_mb()
+        self._cur = name
+        try:
+            mod.setup(self)
+            self.plugins[name] = (mod, "ok")
+            self._ram[name] = max(0.0, self._rss_mb() - before)
+            return True
+        except Exception as e:
+            self._release(name)
+            self.plugins[name] = (mod, f"failed in setup: {e}")
+            return False
+        finally:
+            self._cur = None
+
+    def _park(self, name, mod):
+        """A lazy module that is off: only tiny stubs remain, so its trigger phrases still wake it."""
+        self.plugins[name] = (mod, "off")
+        self._ram.pop(name, None)
+        self._cur = "stub:" + name
+        try:
+            for i, rx in enumerate(getattr(mod, "TRIGGERS", None) or []):
+                self.command(rx, lambda m, text, n=name: self._wake(n, text), f"wake:{name}:{i}", priority=95)
+        finally:
+            self._cur = None
+
+    def _wake(self, name, text):
+        """A trigger phrase for an off module: switch it on, then handle the sentence as if it had always been on."""
+        if self.plugins[name][1] == "ok":                      # a second stub of the same module in this pass: already handled
+            return None
+        label = getattr(self.plugins[name][0], "LABEL", name)
+        self._say(f"Starting {label}.")
+        if not self.activate(name):
+            return f"I couldn't start {label}: {self.plugins[name][1]}"
+        return self._run_commands(text)                        # None if it has no command for this: the brain gets it, now knowing the module
+
+    def _release(self, owner):
+        """Undo everything a plugin registered."""
+        for kind, item in self._owned.pop(owner, []):
+            if kind == "service":
+                k, obj = item
+                self._services[k] = [s for s in self._services.get(k, []) if s[2] is not obj]
+            elif kind == "command":
+                self._commands = [c for c in self._commands if c is not item]
+            elif kind == "on":
+                ev, fn = item
+                if fn in self._handlers.get(ev, []):
+                    self._handlers[ev].remove(fn)
+            elif kind == "persona" and item in self.persona_parts:
+                self.persona_parts.remove(item)
+            elif kind == "allow" and item in self.allowed:
+                self.allowed.remove(item)
+            elif kind == "deny" and item in self.denied:
+                self.denied.remove(item)
+            elif kind == "context":
+                self._context = [c for c in self._context if c is not item]
+            elif kind == "dir" and item in self.dirs:
+                self.dirs.remove(item)
+
+    def activate(self, name):
+        """Switch a lazy module on now. True if it is running afterwards."""
+        with self._modlock:
+            mod, status = self.plugins.get(name, (None, "unknown"))
+            if status == "ok":
+                return True
+            if mod is None or status != "off":
+                return False
+            self._release("stub:" + name)
+            ok = self._start(name, mod)
+            self.emit("module", name=name, on=ok)
+            return ok
+
+    def deactivate(self, name):
+        """Switch a lazy module off and free it: teardown, take back what it registered, drop the module, re-arm its triggers."""
+        with self._modlock:
+            mod, status = self.plugins.get(name, (None, "unknown"))
+            if mod is None or status != "ok" or not getattr(mod, "LAZY", False):
+                return False
             try:
-                mod.setup(self)
-                self.plugins[name] = (mod, "ok")
+                if hasattr(mod, "teardown"):
+                    mod.teardown(self)
+                if hasattr(mod, "SWITCH_OFF"):
+                    mod.SWITCH_OFF(self)
+            except Exception:
+                print(f"[teardown of '{name}' failed]\n{traceback.format_exc()}", file=sys.stderr)
+            self._release(name)
+            try:
+                fresh = self._import(self._paths[name], os.path.basename(self._paths[name])[:-3])   # a new module object: the old one's globals are freed
             except Exception as e:
-                self.plugins[name] = (mod, f"failed in setup: {e}")
+                self.plugins[name] = (None, f"failed to re-import: {e}")
+                return True
+            self._park(name, fresh)
+            self.emit("module", name=name, on=False)
+            return True
+
+    def set_module(self, name, on):
+        return self.activate(name) if on else self.deactivate(name)
+
+    def modules(self):
+        """What the Modules strip shows: every lazy module, its state, and the MB it uses (measured when switched on, plus RAM())."""
+        out = []
+        for name, (mod, status) in self.plugins.items():
+            if mod is None or not getattr(mod, "LAZY", False):
+                continue
+            extra = 0.0
+            if status == "ok" and hasattr(mod, "RAM"):
+                try:
+                    extra = float(mod.RAM(self) or 0)
+                except Exception:
+                    extra = 0.0
+            out.append({"name": name, "label": getattr(mod, "LABEL", name), "on": status == "ok", "status": status,
+                        "ram_mb": round(self._ram.get(name, 0.0) + extra) if status == "ok" else 0})
+        return out
 
     def report(self):
         lines = []
         for name, (_, status) in self.plugins.items():
-            lines.append(f"  {'✓' if status == 'ok' else '✗'} {name}" + ("" if status == "ok" else f"  ({status})"))
+            mark = "✓" if status == "ok" else "·" if status == "off" else "✗"
+            note = "" if status == "ok" else "  (off until needed)" if status == "off" else f"  ({status})"
+            lines.append(f"  {mark} {name}{note}")
         return "\n".join(lines)
 
     def shutdown(self):

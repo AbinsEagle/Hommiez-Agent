@@ -14,6 +14,11 @@ from hommie.core import HERE
 
 PRIORITY = 76
 REQUIRES = ["PIL"]
+LAZY = True                                                  # off until you click the Annotate chip or say "annotate"
+LABEL = "Annotate"
+WORDS = (r"annotate|mark (?:this|it|that|the (?:screen|model)) up|mark up|draw on (?:my |the )?(?:screen|model|cad|stool)|"
+         r"sketch on (?:my |the )?screen|let me (?:draw|mark|sketch|annotate)|open the (?:sketch|drawing|annotation) (?:layer|tool)")
+TRIGGERS = [rf"\b(?:{WORDS})\b"]
 DEFAULTS = {"keep": 5}
 TOOL = os.path.join(HERE, "tools", "sketch.py")
 FREECAD = os.path.join(HERE, "freecad")
@@ -61,7 +66,7 @@ def _state(ctx):
 
 class Sketch:
     def __init__(self, ctx, cfg):
-        self.ctx, self.cfg, self.busy = ctx, cfg, False
+        self.ctx, self.cfg, self.busy, self.closing = ctx, cfg, False, False
 
     def start(self):
         if self.busy:
@@ -83,7 +88,7 @@ class Sketch:
                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
             os.unlink(shot)
             if r.returncode != 0:
-                if r.returncode != 2:
+                if r.returncode != 2 and not self.closing:
                     ctx.log("sketch layer failed: " + r.stderr.strip()[-300:])
                     ctx.say("The drawing layer didn't start. The log has the reason.")
                 return
@@ -144,9 +149,9 @@ def setup(ctx):
         raise FileNotFoundError("needs spectacle (KDE), the system python3 with GTK3 and tools/sketch.py")
     _sketch = Sketch(ctx, ctx.cfg("sketch", DEFAULTS))
     ctx.add_dir(SAVED)
-    words = (r"annotate|mark (?:this|it|that|the (?:screen|model)) up|mark up|draw on (?:my |the )?(?:screen|model|cad|stool)|"
-             r"sketch on (?:my |the )?screen|let me (?:draw|mark|sketch|annotate)|open the (?:sketch|drawing|annotation) (?:layer|tool)")
-    ctx.command(rf"\b(?:{words})\b", lambda m, text: _sketch.start(), "sketch_start", priority=77)
+    ctx.command(TRIGGERS[0], lambda m, text: _sketch.start(), "sketch_start", priority=77)
 
 def teardown(ctx):
-    pass
+    if _sketch and _sketch.busy:                              # switched off while the drawing layer is open: close it quietly
+        _sketch.closing = True
+        subprocess.run(["pkill", "-f", TOOL], capture_output=True)

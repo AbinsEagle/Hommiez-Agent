@@ -60,6 +60,14 @@ button,input,select{font:inherit;color:inherit}.muted{color:var(--muted)}.bad{co
 .th button{position:absolute;top:2px;right:2px;width:20px;height:20px;border-radius:50%;border:0;background:#000a;color:#fff;cursor:pointer;line-height:1;font-size:12px}
 .composer{flex:none;padding:8px 24px 20px;display:grid;gap:12px}
 .quick{display:flex;flex-wrap:wrap;gap:8px}
+#modules{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px}#modules[hidden]{display:none}
+#modules .mlabel{font-size:12px;color:var(--muted);margin-right:2px}
+#modules .mod{min-height:28px;padding:0 10px;border-radius:14px;border:1px solid var(--line);background:transparent;color:var(--ink2);font-size:13px;display:inline-flex;gap:6px;align-items:center;cursor:pointer}
+#modules .mod:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}#modules .mod:disabled{cursor:default;opacity:.7}
+#modules .mod i{width:8px;height:8px;border-radius:50%;background:var(--outline);opacity:.5}
+#modules .mod.on{background:var(--sec);color:var(--onsec);border-color:transparent}#modules .mod.on i{background:#34a853;opacity:1}
+#modules .mod.busy i{background:#fbbc04;opacity:1;animation:mpulse 1s ease-in-out infinite}#modules .mod em{font-style:normal;font-size:11px;opacity:.75}
+@keyframes mpulse{50%{opacity:.25}}@media (prefers-reduced-motion:reduce){#modules .mod.busy i{animation:none}}
 .composer .quick .btn{min-height:32px;padding:0 12px;border-radius:8px;background:transparent;border:1px solid var(--line);color:var(--ink2);font-size:14px;display:inline-flex;gap:8px;align-items:center;box-shadow:none}
 .composer .quick .btn:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}.composer .quick .btn.on{background:var(--sec);color:var(--onsec);border-color:transparent}.quick .btn em{font-style:normal;font-size:12px;opacity:.8}
 #f{display:flex;gap:8px;align-items:center;background:var(--sc);border-radius:28px;padding:6px 8px 6px 8px}
@@ -127,6 +135,7 @@ aside#panel.tile{position:static;transform:none;width:auto;border-radius:16px;pa
   <div id="confirm" role="alertdialog" aria-label="Permission needed"><span>Hommie needs your OK to run something.</span><button class="btn" id="yes">Allow</button><button class="btn" id="no">Deny</button></div>
   <div id="tray" hidden></div>
   <footer class="composer">
+   <div id="modules" role="group" aria-label="Modules: switch parts of Hommie on or off to save memory" hidden></div>
    <div class="quick" id="quick"></div>
    <form id="f"><button class="icon" type="button" id="attach" aria-label="Attach an image" title="Attach, paste or drop an image" hidden>📎</button><input type="file" id="pick" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden><input id="text" autocomplete="off" placeholder="Type a request, or paste an image…" aria-label="Type a request"><button class="btn tonal mic" type="button" id="mic" aria-pressed="false">🎤 Talk</button><button class="btn filled" type="submit">Send</button></form>
   </footer>
@@ -170,6 +179,13 @@ const fmtUp=s=>s<3600?Math.floor(s/60)+"m":Math.floor(s/3600)+"h "+Math.floor(s%
 function renderStats(s){stats=s;$("#lat").textContent=s.last==null?"":"last answer "+s.last.toFixed(1)+"s"+(s.avg==null?"":" · average "+s.avg.toFixed(1)+"s");setGauge(s.last);$("#kavg").textContent=s.avg==null?"–":s.avg.toFixed(1)+"s";$("#krep").textContent=s.replies;$("#up").textContent="up "+fmtUp(s.up||0);
  const box=$("#inuse");box.textContent="";for(const [k,c,l] of [["brain","#a142f4","Brain"],["voice","#fbbc04","Voice"],["ears","#4285f4","Ears"]]){if(!s[k])continue;
   const r=el("div","row");const d=el("span","dot");d.style.background=c;const n=el("div","nm");n.append(el("b","",s[k]),el("small","",l));r.append(d,n);box.appendChild(r)}}
+function renderModules(list){const box=$("#modules");box.textContent="";box.hidden=!list.length;if(!list.length)return;
+ const lab=el("span","mlabel","Modules");box.appendChild(lab);
+ list.forEach(m=>{const b=el("button","mod"+(m.on?" on":"")+(m.busy?" busy":""));b.type="button";b.setAttribute("aria-pressed",m.on);
+  const sub=m.busy?(m.on?"stopping…":"starting…"):m.on&&m.ram_mb?m.ram_mb+" MB":m.on?"":/^off$/.test(m.status)?"":"unavailable";
+  b.append(el("i"),el("span","",m.label));if(sub)b.appendChild(el("em","",sub));b.disabled=!!m.busy||(!m.on&&!/^off$/.test(m.status));
+  b.title=m.on?"On. Click to switch off and free its memory.":/^off$/.test(m.status)?"Off. Click to switch on.":m.status;
+  b.onclick=()=>post("/api/module",{name:m.name,on:!m.on});box.appendChild(b)})}
 function renderQuick(list){const box=$("#quick");box.textContent="";if(!list.length)box.appendChild(el("span","muted","No quick actions loaded."));
  list.forEach(q=>{const on=/^on/i.test(q.status);const b=el("button","btn"+(on?" on":""));b.append(el("span","",q.label),el("em","",q.status||"run"));
   b.onclick=()=>{b.disabled=true;b.lastChild.textContent="working…";post("/api/quick",{plugin:q.plugin,id:q.id})};box.appendChild(b)});
@@ -220,11 +236,11 @@ function connect(){const es=new EventSource("/events?t="+TOKEN);
  es.onmessage=e=>{const m=JSON.parse(e.data);
   if(m.type==="snapshot"){$("#log").textContent="";if(!m.history.length)$("#log").innerHTML='<div class="empty" id="empty">Say “Hey Hommie…”, press Talk, or type below.</div>';m.history.forEach(h=>addMsg(h.role,h.text));
    feed.length=0;counts={info:0,success:0,warning:0,error:0};$("#feed").textContent="";m.activity.forEach(a=>addEvent(a,false));chips();
-   nodes=m.nodes;layout();renderStats(m.stats);renderSettings(m.settings);renderQuick(m.quick||[]);renderAdds(m.adds||[]);renderPanels(m.panels||[]);renderPlugins(m.plugins);$("#dirs").textContent=m.dirs.join("\n");$("#mic").hidden=!m.can_listen;$("#power").hidden=!m.can_mic;micOn=m.mic_on!==false;canImages=!!m.can_images;$("#attach").hidden=!canImages;setMic(micOn);setState(m.state)}
+   nodes=m.nodes;layout();renderStats(m.stats);renderSettings(m.settings);renderQuick(m.quick||[]);renderModules(m.modules||[]);renderAdds(m.adds||[]);renderPanels(m.panels||[]);renderPlugins(m.plugins);$("#dirs").textContent=m.dirs.join("\n");$("#mic").hidden=!m.can_listen;$("#power").hidden=!m.can_mic;micOn=m.mic_on!==false;canImages=!!m.can_images;$("#attach").hidden=!canImages;setMic(micOn);setState(m.state)}
   else if(m.type==="mic"){setMic(m.on);if(!m.on&&m.reason==="quiet")addNote("Mic switched off after a quiet spell. Press Start mic, or Talk, to listen again.")}
   else if(m.type==="msg")addMsg(m.role,m.text);else if(m.type==="note")addNote(m.text);else if(m.type==="state")setState(m.state);
   else if(m.type==="level"){level=m.v;$("#meter").style.width=Math.min(100,m.v*160)+"%";$("#lvl").textContent=m.v>.02?"hearing you":"idle"}
-  else if(m.type==="adds")renderAdds(m.adds);else if(m.type==="panels")renderPanels(m.panels);else if(m.type==="settings")renderSettings(m.settings);else if(m.type==="quick")renderQuick(m.quick);else if(m.type==="stats")renderStats(m.stats);
+  else if(m.type==="adds")renderAdds(m.adds);else if(m.type==="panels")renderPanels(m.panels);else if(m.type==="settings")renderSettings(m.settings);else if(m.type==="quick")renderQuick(m.quick);else if(m.type==="modules"){renderModules(m.modules);renderQuick(m.quick);nodes=m.nodes;layout();renderSettings(m.settings);renderAdds(m.adds||[]);renderPanels(m.panels||[])}else if(m.type==="stats")renderStats(m.stats);
   else if(m.type==="activity")addEvent(m,true);else if(m.type==="pulse")lit[m.node]=Date.now()+2800;
   else if(m.type==="confirm"){confirmId=m.id;$("#confirm").classList.add("on")}else if(m.type==="confirm_done"){confirmId=null;$("#confirm").classList.remove("on")}}}
 let canImages=false,pending=[];

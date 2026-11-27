@@ -27,6 +27,8 @@ class WebUI:
         self.lock, self.url, self.server = threading.Lock(), "", None
         self.watch_window, self.seen_client, self.gone_since = False, False, None   # --ui: quit when the window is closed
         self.project, self.project_seen = "", False
+        self.busy = set()                                              # lazy modules being switched right now
+        ctx.on("module", self.module_changed)
         ctx.on("project", self._project)
         ctx.on("heard", self._heard)
         ctx.on("reply", self._reply)
@@ -152,7 +154,38 @@ class WebUI:
         enabled = self.ctx.cfg("plugins")
         return [{"name": n, "status": s, "on": s == "ok", "locked": n == "ui_web",
                  "doc": ((getattr(m, "__doc__", "") or "").strip().splitlines() or [""])[0]}
-                for n, (m, s) in self.ctx.plugins.items() if m is not None]
+                for n, (m, s) in self.ctx.plugins.items() if m is not None and not getattr(m, "LAZY", False)]   # lazy ones are switched live from the Modules chips
+
+    def modules_view(self):
+        """The Modules chips: every lazy module, on or off, with the memory it uses and whether it is starting or stopping."""
+        return [{**m, "busy": m["name"] in self.busy} for m in self.ctx.modules()]
+
+    def module_changed(self, **kw):
+        """A module was switched on or off (a chip, a voice trigger, anything): refresh everything that depends on what is loaded."""
+        self.broadcast({"type": "modules", "modules": self.modules_view(), "quick": self.quick_view(), "nodes": self.nodes_view(),
+                        "settings": self.settings_view(), "adds": self.adds_view(), "panels": self.panels_view()})
+
+    def set_module(self, name, on):
+        """A chip was clicked. Loading can take seconds (a minute for a big model), so it runs in a thread and the chip shows 'starting'."""
+        if name not in {m["name"] for m in self.ctx.modules()} or name in self.busy:
+            return False
+        self.busy.add(name)
+        self.module_changed()
+
+        def work():
+            try:
+                ok = self.ctx.set_module(name, bool(on))
+                if ok:
+                    self.ctx.cfg("modules")[name] = bool(on)           # what you leave on by hand starts with Hommie next time; voice wake-ups don't count
+                if not ok and on:
+                    self.broadcast({"type": "note", "text": f"Could not start {name}: {self.ctx.plugins.get(name, (None, '?'))[1]}"})
+            except Exception as e:
+                self.broadcast({"type": "note", "text": f"{name} failed: {e}"})
+            finally:
+                self.busy.discard(name)
+                self.module_changed()
+        threading.Thread(target=work, daemon=True).start()
+        return True
 
     def quick_view(self):
         """One-click buttons in the header: a plugin lists them in QUICK = [{"id", "label", "action": fn(ctx), "status": fn(ctx) -> text}]."""
@@ -280,7 +313,7 @@ class WebUI:
     def snapshot(self):
         return {"type": "snapshot", "history": list(self.history), "state": self.state, "quick": self.quick_view(),
                 "activity": list(self.activity), "stats": self.stats_view(), "nodes": self.nodes_view(),
-                "settings": self.settings_view(), "plugins": self.plugins_view(),
+                "settings": self.settings_view(), "plugins": self.plugins_view(), "modules": self.modules_view(),
                 "dirs": list(self.ctx.dirs), "can_listen": self.ctx.service("listen") is not None,
                 "adds": self.adds_view(), "panels": self.panels_view(), "can_mic": hasattr(self.ctx, "set_mic"), "mic_on": getattr(self.ctx, "mic_on", True),
                 "can_images": self.ctx.plugins.get("images", (None, ""))[1] == "ok"}
@@ -451,6 +484,8 @@ class WebUI:
                     ok = ui.run_add(body.get("plugin"), body.get("text"))
                 elif path == "/api/quick":
                     ok = ui.run_quick(body.get("plugin"), body.get("id"))
+                elif path == "/api/module":
+                    ok = ui.set_module(body.get("name"), body.get("on"))
                 elif path == "/api/plugin":
                     ok = ui.set_plugin(body.get("name"), body.get("on"))
                 else:

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """send.py <script.py>: run a FreeCAD script in the ONE open FreeCAD window (starting it first if needed), print the result.
 Inside the script `doc` is the open document, plus FreeCAD, App and Gui. Exit code 1 if the script raised."""
-import os, subprocess, sys, time
+import os, re, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LIVE = os.path.join(HERE, "live")
@@ -31,9 +31,17 @@ def qt_problem():
         return ""
     last = r.stdout.strip()
     if "Qt_6_PRIVATE_API" in last or "undefined symbol" in last:
-        return ("FreeCAD's Flatpak is broken: its PySide6 and the KDE runtime are on different Qt versions after an update, "
-                "so the bridge cannot start. Fix: roll the runtime back (sudo flatpak update --commit=<previous commit> "
-                "org.kde.Platform//6.11) or wait for a rebuilt FreeCAD. Do not retry until that is done.")
+        need = re.search(r"QtPrivate_(\d+)_(\d+)_(\d+)", last)
+        need = ".".join(need.groups()) if need else "a different version"
+        try:                                               # the Qt that the runtime actually ships
+            have = subprocess.run(["flatpak", "run", "--command=sh", "org.freecad.FreeCAD", "-c",
+                                   "ls /usr/lib/x86_64-linux-gnu/libQt6Core.so.6.*"], capture_output=True, text=True, timeout=60).stdout
+            have = (re.search(r"so\.(6\.\d+\.\d+)", have) or [None, "unknown"])[1]
+        except (OSError, subprocess.TimeoutExpired):
+            have = "unknown"
+        return (f"FreeCAD's Flatpak is broken: FreeCAD needs Qt {need} but its runtime has Qt {have}, so the bridge cannot "
+                "start. Fix: run 'sudo flatpak update' so FreeCAD and the runtime update together (if a runtime is pinned with "
+                "'flatpak mask', remove that first). Do not retry until that is done.")
     if last.startswith("ImportError"):
         return "FreeCAD's Qt libraries do not load: " + last[:200]
     return ""

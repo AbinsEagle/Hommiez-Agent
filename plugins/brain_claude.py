@@ -22,9 +22,11 @@ class Brain:
         self.proc, self.session, self.allow, self.model = None, None, (), None
         self.spent = 0.0                                   # total_cost_usd at the last result (only used by older CLIs)
         self.streams, self.last_spoken = True, False      # streams: ask() can hand text to a SpeechStream as it arrives
+        self.stale = False                                 # a module was switched: persona, allowed tools and folders changed
 
     def _start(self, extra_allow):
         self.close()
+        self.stale = False
         persona = " ".join(self.ctx.persona_parts + [PERMISSION_NOTE])
         allowed = list(self.cfg["base_allow"]) + self.ctx.allowed + list(extra_allow)
         cmd = ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
@@ -48,7 +50,7 @@ class Brain:
     def _turn(self, prompt, extra_allow=(), on_text=None):
         """Returns (reply_text, permission_denials)."""
         if (not self.proc or self.proc.poll() is not None or self.allow != tuple(extra_allow)
-                or self.model != self.cfg["model"]):
+                or self.model != self.cfg["model"] or self.stale):      # restarting resumes the same session with the new instructions
             self._start(extra_allow)
         try:
             self.proc.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": prompt}}) + "\n")
@@ -141,6 +143,7 @@ def setup(ctx):
     cfg = ctx.cfg("brain_claude", DEFAULTS)
     brain = _brain = Brain(ctx, cfg)
     ctx.provide("brain", brain, "claude", priority=100)
+    ctx.on("module", lambda **kw: setattr(brain, "stale", True))   # a module was switched: pick up its instructions on the next turn
     ctx.on("start", lambda: threading.Thread(target=brain._turn, args=("Reply with just the word ready.",), daemon=True).start())
 
 def teardown(ctx):

@@ -10,9 +10,15 @@ voices/*
 !voices/README.md
 images/
 assets/
+browser/
 freecad/*.FCStd
 freecad/*.step
 freecad/*.FCBak
 
 projects/*/.session
 projects/*/chat.json
+
+# private exports and unfinished project folders: never published
+claude-memory-*/
+projects/_archive/
+projects/*/.buffer.json

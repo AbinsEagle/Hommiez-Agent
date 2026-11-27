@@ -22,6 +22,17 @@ from hommie.core import HERE
 
 PRIORITY = 72
 REQUIRES = ["PIL"]
+LAZY = True                                                  # off until you click the Screen guide chip or ask for it
+LABEL = "Screen guide"
+START_WORDS = (r"guide me|walk me through|on (?:my )?screen|highlight|point (?:me )?(?:to|at)|show me where|"
+               r"where (?:do i|can i) (?:click|find|go)|where(?:'s| is| are) the .{1,40}?(?:tool|button|menu|option|icon|panel|tab|setting)")
+LOOK_WORDS = (r"(?:take a |have a |a )?(?:look|see|check|view|watch|peek)\b.{0,25}?\b(?:screens?|monitors?|displays?)|"
+              r"(?:i(?:'ll|'m going to| will| want to|'d like to)? ?)?show(?:ing)? (?:you )?(?:my |the |all )?(?:screens?|monitors?|displays?)|"
+              r"what(?:'s| is| are) on (?:my |the |all )?(?:screens?|monitors?|displays?)|"
+              r"(?:i(?:'ll| will)|let me|can i) show (?:you )?.{0,40}")
+START_RX = rf"\b(?:{START_WORDS})\b\s*(?P<goal>.*)"
+LOOK_RX = rf"^(?!.*\b(?:guide|walk me|click|where|how do i)\b).*\b(?:{LOOK_WORDS})"
+TRIGGERS = [START_RX, LOOK_RX]                               # next / repeat / stop only matter while a guide runs, so they don't wake it
 DEFAULTS = {"model": "claude:sonnet", "speak": True, "max_steps": 25, "idle_seconds": 240}
 UI_TITLE = "Screen guide"
 UI = [{"key": "model", "label": "Who looks at the screen", "type": "select",
@@ -231,15 +242,9 @@ def setup(ctx):
         vision.EYE.close()
         return "Okay, guide closed."
 
-    start_words = (r"guide me|walk me through|on (?:my )?screen|highlight|point (?:me )?(?:to|at)|show me where|"
-                   r"where (?:do i|can i) (?:click|find|go)|where(?:'s| is| are) the .{1,40}?(?:tool|button|menu|option|icon|panel|tab|setting)")
-    ctx.command(rf"\b(?:{start_words})\b\s*(?P<goal>.*)", start_cmd, "guide_start", priority=74)
+    ctx.command(START_RX, start_cmd, "guide_start", priority=74)
     # plain "look at my screen(s)": no clicking steps, just see everything and talk about it (inspiration, a design, a page)
-    look_words = (r"(?:take a |have a |a )?(?:look|see|check|view|watch|peek)\b.{0,25}?\b(?:screens?|monitors?|displays?)|"
-                  r"(?:i(?:'ll|'m going to| will| want to|'d like to)? ?)?show(?:ing)? (?:you )?(?:my |the |all )?(?:screens?|monitors?|displays?)|"
-                  r"what(?:'s| is| are) on (?:my |the |all )?(?:screens?|monitors?|displays?)|"
-                  r"(?:i(?:'ll| will)|let me|can i) show (?:you )?.{0,40}")
-    ctx.command(rf"^(?!.*\b(?:guide|walk me|click|where|how do i)\b).*\b(?:{look_words})", look_cmd, "guide_look", priority=75)
+    ctx.command(LOOK_RX, look_cmd, "guide_look", priority=75)
     ctx.command(r"^\W*(?:next(?: step)?|done|i(?:'?ve)? (?:did it|clicked it|done it)|finished|got it|okay,? done|ok,? done)\W*$",
                 active_only(next_cmd), "guide_next", priority=88)
     ctx.command(r"^\W*(?:repeat|again|say that again|show me again|where(?:'s| is) (?:it|that))\W*$",

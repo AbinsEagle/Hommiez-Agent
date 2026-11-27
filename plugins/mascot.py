@@ -7,6 +7,10 @@ import ctypes, json, os, re, signal, socket, subprocess, threading, time
 from hommie.core import HERE, PLAY_HOOKS
 
 PRIORITY = 73
+LAZY = True                                                  # a chip switches it; settings "modules": {"mascot": true} starts it with Hommie
+LABEL = "Character"
+NAME_RX = r"(?:clip|clippy|the character|the paper ?clip|the mascot|the sticker|my buddy)"
+TRIGGERS = [rf"\b(?:show|bring back|summon|where(?:'s| is)|come back)\b.*\b{NAME_RX}\b"]
 DEFAULTS = {"show": True, "character": "blob", "size": "medium"}
 UI_TITLE = "Character"
 UI = [{"key": "show", "label": "Show the character on the desktop", "type": "toggle"},
@@ -68,7 +72,7 @@ class Mascot:
 
     def watch(self):
         """Follows the Settings switch, and feeds the mic loudness to the ripples while she listens."""
-        while True:
+        while not self.closed:                                     # ends when the module is switched off
             time.sleep(0.12)
             want = bool(self.cfg["show"])
             look = (self.cfg["character"], self.cfg["size"])
@@ -109,7 +113,9 @@ def setup(ctx):
             m.set_state("idle")
     ctx.on("state", on_state)
     ctx.on("voice", on_voice)
-    PLAY_HOOKS.append(lambda path: m.set_state("speaking") if m.state != "speaking" else None)
+    hook = lambda path: m.set_state("speaking") if m.state != "speaking" else None
+    m.hook = hook
+    PLAY_HOOKS.append(hook)                                        # core keeps this list, so teardown must take it out again
     ctx.on("closing", lambda **kw: m.close())                      # the window was closed: leave now, not after Hommie finishes quitting
     threading.Thread(target=m.watch, daemon=True).start()
 
@@ -121,10 +127,11 @@ def setup(ctx):
         cfg["show"] = False
         return "Okay, I'll hide. Say show the character when you want me back."
 
-    name = r"(?:clip|clippy|the character|the paper ?clip|the mascot|the sticker|my buddy)"
-    ctx.command(rf"\b(?:hide|dismiss|get rid of|remove|put away)\b.*\b{name}\b", hide, "mascot_hide", priority=70)
-    ctx.command(rf"\b(?:show|bring back|summon|where(?:'s| is)|come back)\b.*\b{name}\b", show, "mascot_show", priority=70)
+    ctx.command(rf"\b(?:hide|dismiss|get rid of|remove|put away)\b.*\b{NAME_RX}\b", hide, "mascot_hide", priority=70)
+    ctx.command(TRIGGERS[0], show, "mascot_show", priority=70)
 
 def teardown(ctx):
     if _mascot:
         _mascot.close()
+        if getattr(_mascot, "hook", None) in PLAY_HOOKS:
+            PLAY_HOOKS.remove(_mascot.hook)

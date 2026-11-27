@@ -42,6 +42,22 @@ Settings are saved to `settings.json` (created on first change, not in git).
 | guide | screen guide: highlights the next thing to click in any app (see below) | no screen guide |
 | sketch | annotate the screen with pins, arrows, boxes, circles, lines, splines, free drawing and text (see below) | no annotation |
 | mascot | the desktop character; double-click it for the main window (see below) | no character |
+| browser | Hommie drives a real browser in its own profile: open, read, click, type (see "Modules" below) | no browser control |
+
+## Modules (switch parts on and off to save memory)
+Some plugins are **lazy modules**: Browser, Annotate, Screen guide, Character, FreeCAD and Remote access. They are off until needed and
+use no memory while off. Switch them with the chips above the chat box (click to toggle; a green chip shows the memory it uses), or just
+ask: "open the browser", "annotate", "start remote access" wake the module and then carry out what you said. A chip you leave on by hand
+starts with Hommie next time. Making a plugin lazy is three lines: `LAZY = True`, `LABEL = "Name"`, `TRIGGERS = [regex, ...]`; its
+`teardown(ctx)` must stop anything it started, and `SWITCH_OFF(ctx)` (optional) runs only when switched off by hand.
+Natural voice and the listening model are switched in Settings, Models (that panel already frees the voice worker's memory).
+
+**Browser**: `plugins/browser.py` starts Brave with a private profile (`~/.config/hommie-browser`, no saved logins) and a debugging port
+on 127.0.0.1; Claude, Groq and Gemini call `tools/browser_cli.py` (open, search, read, click N, type N text, press, scroll, back, tabs,
+shot). Rules enforced in the plugin: page text is marked untrusted; risky clicks (buy, pay, send, delete, sign in, submit...) and Enter in
+login/checkout forms are confirmed out loud or with the Allow button; passwords are never typed; the "Never open" setting blocks mail,
+banks and password managers; "stop browsing" halts at once; it switches itself off after the idle time (Settings, Browser).
+Anything you log in to in that profile stays there until you clear it.
 
 ## Choosing the brain (Claude, Groq, Gemini)
 Pick who answers in the web UI: Settings, **Brain**, **Who answers**. Or say or type it:

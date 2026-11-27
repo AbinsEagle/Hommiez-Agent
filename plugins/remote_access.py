@@ -4,7 +4,12 @@ game-stream server and keeps the laptop awake, so the tablet's Moonlight app can
 import json, re, shutil, socket, subprocess, threading, time
 
 PRIORITY = 60
-APP = "dev.lizardbyte.app.Sunshine"
+LAZY = True                      # off until you click the Remote access chip or ask for it
+LABEL = "Remote access"
+ON_WORDS = r"\b(?:start|turn on|enable|open|switch on)\b.*\bremote (?:access|control|desktop)\b"
+OFF_WORDS = r"\b(?:stop|turn off|disable|close|switch off|end)\b.*\bremote (?:access|control|desktop)\b"
+TRIGGERS = [ON_WORDS, OFF_WORDS]
+APP ="dev.lizardbyte.app.Sunshine"
 PORT = 47990                     # Sunshine's web page: open means Sunshine is up
 WHO = "Hommie remote access"
 _lock = threading.Lock()
@@ -112,7 +117,9 @@ def setup(ctx):
     def later(fn):                                  # starting takes a few seconds: answer now, report when done
         threading.Thread(target=lambda: ctx.say(fn(ctx)), daemon=True).start()
 
-    ctx.command(r"\b(?:start|turn on|enable|open|switch on)\b.*\bremote (?:access|control|desktop)\b",
-                lambda m, t: (later(start), "Starting remote access.")[1], "remote_on", priority=60)
-    ctx.command(r"\b(?:stop|turn off|disable|close|switch off|end)\b.*\bremote (?:access|control|desktop)\b",
-                lambda m, t: (later(stop), "Stopping remote access.")[1], "remote_off", priority=60)
+    ctx.command(ON_WORDS, lambda m, t: (later(start), "Starting remote access.")[1], "remote_on", priority=60)
+    ctx.command(OFF_WORDS, lambda m, t: (later(stop), "Stopping remote access.")[1], "remote_off", priority=60)
+
+def SWITCH_OFF(ctx):
+    """The chip was switched off: that means remote access too, so Sunshine and the keep-awake stop (not on a normal quit)."""
+    threading.Thread(target=stop, daemon=True).start()
