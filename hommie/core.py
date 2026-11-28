@@ -54,8 +54,39 @@ def pronounce(text):
         text = re.sub(r"\b%s\b" % re.escape(word), spoken, text, flags=re.I)
     return text
 
+ONES = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
+TENS = "_ _ twenty thirty forty fifty sixty seventy eighty ninety".split()
+
+def number_words(n):
+    """12 -> 'twelve', 95 -> 'ninety-five', 2026 -> 'two thousand twenty-six'. Very large numbers are left as digits."""
+    if n < 20:
+        return ONES[n]
+    if n < 100:
+        return TENS[n // 10] + ("-" + ONES[n % 10] if n % 10 else "")
+    if n < 1000:
+        return ONES[n // 100] + " hundred" + (" " + number_words(n % 100) if n % 100 else "")
+    if n < 1_000_000:
+        return number_words(n // 1000) + " thousand" + (" " + number_words(n % 1000) if n % 1000 else "")
+    if n < 1_000_000_000:
+        return number_words(n // 1_000_000) + " million" + (" " + number_words(n % 1_000_000) if n % 1_000_000 else "")
+    return str(n)
+
+def spell_numbers(t):
+    """Digits as words for the speaker: '3.3 V' 'three point three volts', '95 x 86 x 44 mm', '40%', 'Rs 500', 'Qt 6.11.3'."""
+    t = re.sub(r"(\d)\s*[x×]\s*(?=\d)", r"\1 by ", t)                         # 95 x 86 -> 95 by 86
+    t = re.sub(r"[₹]\s?(\d[\d,]*)", r"\1 rupees", t)
+    t = re.sub(r"\bRs\.?\s?(\d[\d,]*)", r"\1 rupees", t)
+    t = re.sub(r"(\d)\s*%", r"\1 percent", t)
+    for short, word in (("mm", "millimetres"), ("cm", "centimetres"), ("kg", "kilograms"), ("kHz", "kilohertz"),
+                        ("MHz", "megahertz"), ("Hz", "hertz"), ("GB", "gigabytes"), ("MB", "megabytes")):
+        t = re.sub(r"(\d)\s*" + short + r"\b", r"\1 " + word, t)
+    t = re.sub(r"(?<![\w.])\d+(?:\.\d+){2,}(?!\w|\.\d)", lambda m: " point ".join(number_words(int(p)) for p in m.group(0).split(".")), t)   # versions
+    t = re.sub(r"(?<![\w.])(\d+)\.(\d+)(?!\w|\.\d)", lambda m: number_words(int(m.group(1))) + " point " + " ".join(ONES[int(d)] for d in m.group(2)), t)
+    t = re.sub(r"(?<![\w.])(\d{1,3}(?:,\d{3})+|\d+)(?![\w])", lambda m: number_words(int(m.group(1).replace(",", ""))), t)
+    return t
+
 def speakable(text):
-    """Shape text so a voice phrases it like speech: shorter breaths, no symbols read out."""
+    """Shape text so a voice phrases it like speech: shorter breaths, no symbols read out, numbers spelled out."""
     t = clean(text)
     t = t.replace("—", ", ").replace("–", ", ").replace(" - ", ", ").replace(";", ",")
     t = re.sub(r"\(([^)]*)\)", r", \1, ", t)
@@ -64,6 +95,7 @@ def speakable(text):
     t = re.sub(r"(\d)\s*mA\b", r"\1 milliamps", t)
     t = re.sub(r"(\d)\s*ms\b", r"\1 milliseconds", t)
     t = t.replace("GPIO", "G P I O").replace("ESP32", "E S P thirty two").replace("WiFi", "Wi-Fi")
+    t = spell_numbers(t)
     t = re.sub(r"\s+([,.!?])", r"\1", t)
     return re.sub(r"\s+", " ", t).strip()
 

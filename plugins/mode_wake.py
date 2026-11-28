@@ -30,7 +30,12 @@ IN_PROJECT = ["Hey Ebins! We're back in the {p} project. Where did we leave off?
 def greeting(project=""):
     """A fresh opening line each time: about the open project if there is one."""
     if project:
-        return random.choice(IN_PROJECT).format(p=project.replace("-", " "))
+        try:                                                   # say the project's own title ("Service Sense OS")
+            with open(os.path.join(HERE, "projects", project, "project.md"), encoding="utf-8") as f:
+                project = (re.search(r"^#\s+(.+?)\s*$", f.read(400), re.M) or [None, project.replace("-", " ")])[1]
+        except OSError:
+            project = project.replace("-", " ")
+        return random.choice(IN_PROJECT).format(p=project)
     return random.choice(GREETINGS)
 
 JUNK = {"", "you", "uh", "um", "hmm", "mm", "thanks for watching", "thank you for watching"}   # Whisper hears these in noise

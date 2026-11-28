@@ -193,8 +193,13 @@ def _add_from_dashboard(ctx, text):
     return {"note": f"Created the {slug} project. Hommie will ask a few questions to set it up.",
             "ask": f"Let's do the kickoff for {slug}."}      # worded so it can't match the "new project" voice command
 
+def title_of(name):
+    """The heading of a project's project.md ("# Service Sense OS"), else its folder name made readable."""
+    m = re.search(r"^#\s+(.+?)\s*$", _read(os.path.join(DIR, name, "project.md"), 400), re.M)
+    return m.group(1) if m else name.replace("-", " ").title()
+
 def _items(ctx):
-    return [{"id": n, "label": n, "sub": "open" if n == _p.name else "", "on": n == _p.name} for n in names()]
+    return [{"id": n, "label": title_of(n), "sub": "open" if n == _p.name else "", "on": n == _p.name} for n in names()]
 
 def _pick(ctx, ident):
     """A click in the dashboard list: open that project, or close it if it is the open one."""

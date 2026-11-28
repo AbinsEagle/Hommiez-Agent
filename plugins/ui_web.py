@@ -21,7 +21,7 @@ class WebUI:
         self.ctx, self.cfg = ctx, ctx.cfg("ui_web", DEFAULTS)
         self.token = secrets.token_urlsafe(24)
         self.clients, self.history, self.state = [], collections.deque(maxlen=100), "idle"
-        self.pending, self.last_spoken = {}, ""
+        self.pending, self.last_spoken, self.blocked = {}, "", ""
         self.activity = collections.deque(maxlen=200)                  # what the right-hand "live activity" panel shows
         self.stats = {"replies": 0, "last": None, "total": 0.0, "t0": None, "since": time.time()}
         self.lock, self.url, self.server = threading.Lock(), "", None
@@ -93,8 +93,11 @@ class WebUI:
     def _log(self, text, **kw):
         level = "error" if re.search(r"fail|error|crash|couldn'?t|did not|can'?t", text, re.I) else \
                 "warning" if re.search(r"block|protect|denied|not allowed|interrupt|skipp", text, re.I) else "info"
+        if text.startswith("blocked: "):
+            self.blocked = text[9:300]                         # what she is about to ask permission for
         self._act(level, "system", text)
-        self.broadcast({"type": "note", "text": text})
+        if level != "info":                                   # timings, mic levels and the like belong in Activity, not in the chat
+            self.broadcast({"type": "note", "text": text})
 
     def _act(self, level, source, text):
         e = {"level": level, "source": str(source), "text": " ".join(str(text).split())[:400], "t": time.strftime("%H:%M:%S")}
@@ -351,7 +354,8 @@ class WebUI:
     def confirm(self):
         cid, ev = uuid.uuid4().hex, threading.Event()
         self.pending[cid] = [ev, False]
-        self.broadcast({"type": "confirm", "id": cid})
+        what, self.blocked = self.blocked, ""
+        self.broadcast({"type": "confirm", "id": cid, "what": what})
         ev.wait(60)
         ok = self.pending.pop(cid, [None, False])[1]
         self.broadcast({"type": "confirm_done", "id": cid})

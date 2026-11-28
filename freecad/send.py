@@ -21,11 +21,19 @@ def wait(cond, secs):
         time.sleep(0.3)
     return False
 
+def flatpak_run():
+    """How to start the Flatpak: a user install (needs no admin rights, can be kept up to date alone) if there is one."""
+    try:
+        user = subprocess.run(["flatpak", "info", "--user", "org.freecad.FreeCAD"], capture_output=True, timeout=30).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        user = False
+    return ["flatpak", "run", "--user"] if user else ["flatpak", "run"]
+
 def qt_problem():
     """'' if FreeCAD's Qt libraries load, else a one-line reason. A Flatpak update can leave the app's PySide6 and the
     KDE runtime on different Qt versions; FreeCAD then opens but its bridge (and every addon) cannot start."""
     try:
-        r = subprocess.run(["flatpak", "run", "--command=sh", "org.freecad.FreeCAD", "-c",
+        r = subprocess.run(flatpak_run() + ["--command=sh", "org.freecad.FreeCAD", "-c",
                             "python3 -c 'import PySide6.QtCore' 2>&1 | tail -1"], capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.TimeoutExpired):
         return ""
@@ -34,7 +42,7 @@ def qt_problem():
         need = re.search(r"QtPrivate_(\d+)_(\d+)_(\d+)", last)
         need = ".".join(need.groups()) if need else "a different version"
         try:                                               # the Qt that the runtime actually ships
-            have = subprocess.run(["flatpak", "run", "--command=sh", "org.freecad.FreeCAD", "-c",
+            have = subprocess.run(flatpak_run() + ["--command=sh", "org.freecad.FreeCAD", "-c",
                                    "ls /usr/lib/x86_64-linux-gnu/libQt6Core.so.6.*"], capture_output=True, text=True, timeout=60).stdout
             have = (re.search(r"so\.(6\.\d+\.\d+)", have) or [None, "unknown"])[1]
         except (OSError, subprocess.TimeoutExpired):
@@ -56,7 +64,7 @@ def main():
         if problem:
             sys.exit("ERROR: " + problem)
         print("starting FreeCAD...")
-        subprocess.Popen(["flatpak", "run", "org.freecad.FreeCAD", os.path.join(HERE, "hommie_bridge.py")],
+        subprocess.Popen(flatpak_run() + ["org.freecad.FreeCAD", os.path.join(HERE, "hommie_bridge.py")],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         if not wait(alive, 90):
             sys.exit("ERROR: FreeCAD did not connect in 90 seconds. " + (qt_problem() or "Close any FreeCAD window that was opened by hand and try once more."))

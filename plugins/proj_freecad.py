@@ -17,11 +17,19 @@ def _alive():
     except (OSError, ValueError):
         return False
 
+def _flatpak_run():
+    """A user install of FreeCAD (no admin rights needed to keep it up to date) wins over the system one."""
+    try:
+        user = subprocess.run(["flatpak", "info", "--user", "org.freecad.FreeCAD"], capture_output=True, timeout=30).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        user = False
+    return ["flatpak", "run", "--user"] if user else ["flatpak", "run"]
+
 def _open(ctx=None):
     """Quick action: open FreeCAD once, with the bridge that lets Hommie edit the model in this same window."""
     if _alive():
         return "FreeCAD is already open."
-    subprocess.Popen(["flatpak", "run", "org.freecad.FreeCAD", os.path.join(DEFAULTS["dir"], "hommie_bridge.py")],
+    subprocess.Popen(_flatpak_run() + ["org.freecad.FreeCAD", os.path.join(DEFAULTS["dir"], "hommie_bridge.py")],
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     return "Opening FreeCAD. Ask Hommie for a part once it's up."
 
