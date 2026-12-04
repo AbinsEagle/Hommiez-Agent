@@ -1,0 +1,11 @@
+{
+  "name": "Wedge: tilted control panel",
+  "note": "Low at the front, high at the back: the top is one slope facing the user.",
+  "units": "mm",
+  "body": { "id": "shell", "shape": "wedge", "width": 200, "depth": 140, "height": 22, "heightBack": 50, "wall": 2, "material": "abs-black" },
+  "parts": [
+    { "id": "dial", "type": "button", "face": "front", "y": 36, "x": -50, "diameter": 14, "proud": 2 },
+    { "id": "display", "type": "slot", "face": "front", "y": 34, "x": 30, "width": 70, "height": 12, "depth": 0.5 },
+    { "id": "ports", "type": "slot", "face": "back", "y": 14, "x": -40, "width": 30, "height": 6, "through": true }
+  ]
+}

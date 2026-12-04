@@ -1,0 +1,8 @@
+{
+  "name": "hommiez-design-skill",
+  "private": true,
+  "description": "Scripts for the hommiez-design skill: validate, render and score Hommiez form specs.",
+  "dependencies": {
+    "playwright-core": "^1.49.0"
+  }
+}

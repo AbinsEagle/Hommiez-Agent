@@ -1,0 +1,10 @@
+{
+  "name": "Dome: smart speaker",
+  "note": "Half-ellipsoid on a flat base with a small flat top for the controls.",
+  "units": "mm",
+  "body": { "id": "shell", "shape": "dome", "width": 140, "depth": 140, "height": 90, "roundness": 2, "apexFlat": 0.25, "wall": 2, "material": "abs-white" },
+  "parts": [
+    { "id": "speaker", "type": "grille", "face": "front", "y": 22, "width": 50, "height": 14, "slots": 8, "slotWidth": 2, "through": true },
+    { "id": "action", "type": "button", "face": "top", "diameter": 20, "proud": 0.5 }
+  ]
+}

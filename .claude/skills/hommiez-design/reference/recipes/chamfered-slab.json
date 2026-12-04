@@ -1,0 +1,11 @@
+{
+  "name": "Chamfered slab: desk console",
+  "note": "Front top edge cut away so the controls lean toward the user.",
+  "units": "mm",
+  "body": { "id": "shell", "shape": "chamferedSlab", "width": 220, "depth": 140, "height": 40, "radius": 6,
+    "chamfer": 12, "chamferHeight": 18, "chamferFaces": ["front"], "wall": 2, "material": "abs-white" },
+  "parts": [
+    { "id": "status", "type": "slot", "face": "front", "y": 11, "width": 40, "height": 3, "depth": 0.5 },
+    { "id": "power", "type": "button", "face": "top", "x": 80, "z": -20, "diameter": 12, "proud": 1 }
+  ]
+}

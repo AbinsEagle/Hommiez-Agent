@@ -1,0 +1,9 @@
+{
+  "name": "Pebble speaker",
+  "units": "mm",
+  "body": { "id": "shell", "shape": "pebble", "width": 150, "depth": 110, "height": 60,
+    "roundness": 2.6, "crown": 0.6, "foot": 0.75, "belly": 0.35, "wall": 2, "material": "abs-grey" },
+  "parts": [
+    { "id": "speaker", "type": "grille", "face": "top", "width": 36, "height": 18, "slots": 7, "slotWidth": 2, "through": true }
+  ]
+}

@@ -24,3 +24,8 @@ projects/_archive/
 projects/*/.buffer.json
 projects/*/artifacts/
 projects/.buffer.json
+
+# hommiez-design skill: npm packages and render output are rebuilt on demand
+.claude/skills/hommiez-design/node_modules/
+.claude/skills/hommiez-design/**/renders/
+projects/*/specs/renders/

@@ -1,0 +1,13 @@
+{
+  "name": "Vertical tower: air purifier",
+  "note": "Tall body with rounded corners and a slight taper, standing on a dark plinth.",
+  "units": "mm",
+  "bodies": [
+    { "id": "plinth", "shape": "softBox", "width": 120, "depth": 120, "height": 16, "radius": 34, "edge": 3, "edgeBottom": 0, "wall": 2, "material": "abs-black" },
+    { "id": "tower", "shape": "tower", "width": 110, "depth": 110, "height": 300, "radius": 30, "taper": 0.92, "wall": 2, "material": "abs-white" }
+  ],
+  "parts": [
+    { "id": "intake", "type": "grille", "face": "front", "y": 140, "width": 70, "height": 120, "slots": 12, "slotWidth": 2, "through": true },
+    { "id": "power", "type": "button", "face": "top", "diameter": 18, "proud": 1 }
+  ]
+}

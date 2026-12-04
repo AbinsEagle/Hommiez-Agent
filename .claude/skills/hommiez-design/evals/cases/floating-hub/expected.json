@@ -1,0 +1,9 @@
+{
+  "name": "Floating hub",
+  "units": "mm",
+  "body": { "id": "shell", "shape": "doubleChamferSlab", "width": 200, "depth": 160, "height": 50, "radius": 10,
+    "chamferTop": 9, "chamferBottom": 7, "undercut": 18, "undercutHeight": 9, "wall": 2, "material": "abs-sand" },
+  "parts": [
+    { "id": "speaker", "type": "grille", "face": "front", "y": 29, "width": 60, "height": 14, "slots": 10, "slotWidth": 2, "through": true }
+  ]
+}

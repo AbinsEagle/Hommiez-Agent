@@ -1,0 +1,11 @@
+{
+  "name": "Double-chamfer slab with undercut: floating hub",
+  "note": "Top and bottom edges chamfered; a recessed dark plinth makes the body look like it floats.",
+  "units": "mm",
+  "body": { "id": "shell", "shape": "doubleChamferSlab", "width": 180, "depth": 150, "height": 46, "radius": 10,
+    "chamferTop": 8, "chamferBottom": 6, "undercut": 16, "undercutHeight": 8, "wall": 2, "material": "abs-sand" },
+  "parts": [
+    { "id": "speaker", "type": "grille", "face": "front", "y": 26, "width": 60, "height": 14, "slots": 10, "slotWidth": 2, "through": true },
+    { "id": "mute", "type": "button", "face": "top", "x": 0, "z": 0, "diameter": 14, "proud": -0.5 }
+  ]
+}

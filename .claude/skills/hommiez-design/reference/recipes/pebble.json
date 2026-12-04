@@ -1,0 +1,11 @@
+{
+  "name": "River-stone pebble: palm speaker",
+  "note": "Soft squircle plan, widest low down, domed top, flat underside so it does not roll.",
+  "units": "mm",
+  "body": { "id": "shell", "shape": "pebble", "width": 160, "depth": 120, "height": 70,
+    "roundness": 2.6, "crown": 0.6, "foot": 0.75, "belly": 0.35, "wall": 2, "material": "abs-grey" },
+  "parts": [
+    { "id": "speaker", "type": "grille", "face": "top", "width": 40, "height": 20, "slots": 8, "slotWidth": 2, "through": true },
+    { "id": "light", "type": "slot", "face": "front", "y": 24, "width": 24, "height": 3, "depth": 0.5 }
+  ]
+}

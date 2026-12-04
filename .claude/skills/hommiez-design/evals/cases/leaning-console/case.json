@@ -1,0 +1,8 @@
+{
+  "prompt": "A desk console 24 cm wide, 15 cm deep and 4.5 cm tall. The front top edge is cut away steeply so the controls lean toward you. A status light on the front.",
+  "recipe": "chamfered-slab",
+  "pass": 0.9,
+  "maxDeviation": 0.03,
+  "sizeTolerance": 0.1,
+  "refs": "ref-*.png are renders of expected.json. Replace them with silhouettes from a real photo or sketch when you have one."
+}

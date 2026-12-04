@@ -1,0 +1,9 @@
+{
+  "name": "Leaning console",
+  "units": "mm",
+  "body": { "id": "shell", "shape": "chamferedSlab", "width": 240, "depth": 150, "height": 45, "radius": 6,
+    "chamfer": 15, "chamferHeight": 22, "chamferFaces": ["front"], "wall": 2, "material": "abs-white" },
+  "parts": [
+    { "id": "status", "type": "slot", "face": "front", "y": 11, "width": 40, "height": 3, "depth": 0.5 }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "name": "Soft-edged box: router",
+  "note": "Every edge rounded: the friendly appliance look.",
+  "units": "mm",
+  "body": { "id": "shell", "shape": "softBox", "width": 180, "depth": 130, "height": 36, "radius": 18, "edge": 8, "wall": 2, "material": "abs-white" },
+  "parts": [
+    { "id": "lightbar", "type": "slot", "face": "front", "y": 18, "width": 60, "height": 3, "depth": 0.5 },
+    { "id": "pair", "type": "button", "face": "top", "x": 60, "z": 30, "diameter": 10, "proud": 0.5 }
+  ]
+}
