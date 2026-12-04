@@ -7,6 +7,7 @@ from hommie.core import HERE
 PRIORITY = 22
 LAZY = True                                                  # off: Claude is not told about FreeCAD; on: it is, from its next turn
 LABEL = "FreeCAD"
+HELP = "Opens FreeCAD once and edits the model live in that one window as you talk."
 TRIGGERS = [r"\b(?:open|start|launch|run|use|fire up)\b.*\bfree ?cad\b|\bfree ?cad\b.*\b(?:model|part|script|sketch|design)\b|\b(?:make|build|create|design|model)\b.*\b(?:in|with|using) free ?cad\b"]
 DEFAULTS = {"dir": os.path.join(HERE, "freecad")}
 

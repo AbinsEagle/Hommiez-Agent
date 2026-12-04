@@ -22,3 +22,5 @@ projects/*/chat.json
 claude-memory-*/
 projects/_archive/
 projects/*/.buffer.json
+projects/*/artifacts/
+projects/.buffer.json

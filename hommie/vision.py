@@ -10,15 +10,27 @@ URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
 TMP = os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir()
 
 def capture():
-    """Full-screen screenshot as a PIL image (spectacle ~1 s). Raises RuntimeError if it fails."""
+    """Full-screen screenshot as a PIL image (spectacle ~1 s). Spectacle can exit before the file is on disk (or fail once while the
+    desktop is busy), so wait for the file and try up to three times. Raises RuntimeError if it still fails."""
     path = os.path.join(TMP, f"hommie-shot-{os.getpid()}.png")
+    err = "no file written"
     try:
-        subprocess.run(["spectacle", "-b", "-n", "-f", "-o", path], check=True, timeout=20,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        with Image.open(path) as im:
-            return im.convert("RGB")
-    except (OSError, subprocess.SubprocessError) as e:
-        raise RuntimeError(f"screenshot failed: {e}")
+        for _ in range(3):
+            try:
+                subprocess.run(["spectacle", "-b", "-n", "-f", "-o", path], check=True, timeout=20,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except (OSError, subprocess.SubprocessError) as e:
+                err = str(e)
+            end = time.time() + 3
+            while time.time() < end and not (os.path.exists(path) and os.path.getsize(path) > 0):
+                time.sleep(0.1)
+            try:
+                with Image.open(path) as im:
+                    return im.convert("RGB")
+            except (OSError, ValueError) as e:
+                err = str(e)
+                time.sleep(0.5)
+        raise RuntimeError(f"screenshot failed: {err}")
     finally:
         try:
             os.unlink(path)

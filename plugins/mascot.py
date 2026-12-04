@@ -9,6 +9,7 @@ from hommie.core import HERE, PLAY_HOOKS
 PRIORITY = 73
 LAZY = True                                                  # a chip switches it; settings "modules": {"mascot": true} starts it with Hommie
 LABEL = "Character"
+HELP = "The floating character that reacts while she listens, thinks and speaks."
 NAME_RX = r"(?:clip|clippy|the character|the paper ?clip|the mascot|the sticker|my buddy)"
 TRIGGERS = [rf"\b(?:show|bring back|summon|where(?:'s| is)|come back)\b.*\b{NAME_RX}\b"]
 DEFAULTS = {"show": True, "character": "blob", "size": "medium"}

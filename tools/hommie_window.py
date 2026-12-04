@@ -41,7 +41,20 @@ def kwin_script(code, name, keep=0):
         os.unlink(f.name)
 
 def is_open():
-    return subprocess.run(["pgrep", "-f", f"user-data-dir={PROFILE}"], capture_output=True).returncode == 0
+    """True if a browser is running with this profile. Looks at each process's own first words, not at any text that happens to contain
+    the profile path (the assistant's command line lists allowed commands, and that text matched the old pgrep and made the window think it was open)."""
+    flag = f"--user-data-dir={PROFILE}"
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                argv = f.read().split(b"\0")
+        except OSError:
+            continue
+        toks = b" ".join(argv).split()                      # Chromium rewrites its title into one string, so split on spaces as well
+        if toks and os.path.basename(toks[0].decode(errors="ignore")) in ("chromium-browser", "chromium", "chrome", "google-chrome", "brave", "brave-browser") \
+                and flag.encode() in toks[1:] and not any(t.startswith(b"--type=") for t in toks):
+            return True
+    return False
 
 def main(url):
     if is_open():

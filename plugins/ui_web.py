@@ -22,6 +22,8 @@ class WebUI:
         self.token = secrets.token_urlsafe(24)
         self.clients, self.history, self.state = [], collections.deque(maxlen=100), "idle"
         self.pending, self.last_spoken, self.blocked = {}, "", ""
+        self.canvas_cur = ("", 0.0)
+        self.live = None                                              # words of the reply being spoken, already on screen
         self.activity = collections.deque(maxlen=200)                  # what the right-hand "live activity" panel shows
         self.stats = {"replies": 0, "last": None, "total": 0.0, "t0": None, "since": time.time()}
         self.lock, self.url, self.server = threading.Lock(), "", None
@@ -36,6 +38,8 @@ class WebUI:
         ctx.on("state", self._state)
         ctx.on("mic", self._mic)
         ctx.on("usage", self._usage)
+        ctx.on("pipeline", self._pipeline)
+        ctx.on("partial", self._partial)
         ctx.on("log", self._log)
 
     # ── events from Hommie -> browser ──
@@ -72,9 +76,15 @@ class WebUI:
         self.broadcast(self.snapshot())
 
     def _heard(self, text, **kw):
+        self.live = None
         self.stats["t0"] = time.time()
         self._act("info", "You", text)
         self._add("you", text)
+
+    def _partial(self, text="", **kw):
+        """A sentence of the reply is on its way to the speaker: show it now instead of when the whole reply and all its speech are done."""
+        self.live = (self.live + " " + text) if self.live else text
+        self.broadcast({"type": "live", "text": self.live})
 
     def _reply(self, text, source="brain", **kw):
         t0, self.stats["t0"] = self.stats["t0"], None
@@ -87,7 +97,13 @@ class WebUI:
         if node:
             self.broadcast({"type": "pulse", "node": node})
         self.last_spoken = speakable(text)         # the spoken version arrives next as a "say" event; don't show it twice
-        self._add("hommie", text)
+        if self.live is not None:                  # its words are already on screen as a live message: make that the final one
+            self.live = None
+            self.history.append({"role": "hommie", "text": text})
+            self._save_chat()
+            self.broadcast({"type": "final", "text": text})
+        else:
+            self._add("hommie", text)
         self.broadcast({"type": "stats", "stats": self.stats_view()})
 
     def _log(self, text, **kw):
@@ -131,6 +147,92 @@ class WebUI:
                 if card:
                     out.append(card)
         return out
+
+    def canvas_get(self, h, u):
+        """The Canvas window: /canvas (page), /canvas/list, /canvas/a/<file> (one artifact), /canvas/vendor/<lib>.js (three.js)."""
+        q = parse_qs(u.query)
+        vend = os.path.join(HERE, "hommie", "vendor")
+        if u.path.startswith("/canvas/vendor/"):
+            f = os.path.join(vend, os.path.basename(u.path))
+            if os.path.isfile(f):
+                ctype = "text/css; charset=utf-8" if f.endswith(".css") else "application/javascript; charset=utf-8"
+                with open(f, "rb") as fh:
+                    return h._send(200, fh.read(), ctype)
+            return h._send(404, b"not found")
+        if u.path == "/canvas":                                  # the window itself needs no token: it carries the current one inside,
+            with open(os.path.join(HERE, "hommie", "canvas.html"), encoding="utf-8") as fh:   # so a window left open from an older run just reloads
+                body = fh.read().replace("__TOKEN__", self.token).encode()
+            h.send_response(200)
+            h.send_header("Content-Type", "text/html; charset=utf-8")
+            h.send_header("Content-Length", str(len(body)))
+            h.send_header("Cache-Control", "no-store")
+            h.send_header("X-Frame-Options", "DENY")
+            h.end_headers()
+            h.wfile.write(body)
+            return
+        if q.get("t", [""])[0] != self.token:
+            return h._send(403, b"forbidden")
+        adir = ""
+        try:
+            pr = self.ctx.project()
+            adir = os.path.join(pr.dir, "artifacts") if pr and pr.dir else ""
+        except Exception:
+            pass
+        if u.path == "/canvas/annotate":
+            self.canvas_cur = (q.get("cur", [""])[0], time.time())
+            sk = self.ctx.plugins.get("sketch", (None, ""))
+            if sk[1] != "ok":
+                return h._send(503, b"Annotate is not available")
+            sketch = getattr(sk[0], "_sketch", None)
+            if sketch is None:
+                return h._send(503, b"Annotate is not ready")
+            return h._send(200, json.dumps({"note": sketch.start_from_canvas()}).encode(), "application/json")
+        if u.path == "/canvas/list":
+            self.canvas_cur = (q.get("cur", [""])[0], time.time())
+            try:
+                with open(os.path.join(adir, "index.json")) as fh:
+                    items = json.load(fh)
+            except (OSError, ValueError):
+                items = []
+            name = os.path.basename(os.path.dirname(adir)) if adir else ""
+            return h._send(200, json.dumps({"project": name, "items": items}).encode(), "application/json")
+        if u.path.startswith("/canvas/a/") and adir:
+            f = os.path.join(adir, os.path.basename(u.path))
+            if os.path.isfile(f):
+                with open(f, "rb") as fh:
+                    body = fh.read()
+                h.send_response(200)
+                h.send_header("Content-Type", "text/html; charset=utf-8")
+                h.send_header("Content-Length", str(len(body)))
+                h.send_header("Cache-Control", "no-store")
+                # an artifact is code Claude wrote: it may run and draw, but cannot reach the network or the Hommie API
+                h.send_header("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline' http://127.0.0.1:%d/canvas/vendor/; "
+                              "style-src 'unsafe-inline' http://127.0.0.1:%d/canvas/vendor/; img-src data: blob:; font-src data:; connect-src 'none'" % (h.server.server_port, h.server.server_port))
+                h.end_headers()
+                h.wfile.write(body)
+                return
+        return h._send(404, b"not found")
+
+    def canvas_approve(self, body):
+        """Approve was pressed on a concept page: record it in the pipeline and tell Hommie to carry on to the Spec."""
+        concept, title = str(body.get("concept", ""))[:80], str(body.get("title", ""))[:80]
+        dims = "; ".join(f"{k} {v}" for k, v in (body.get("dims") or [])[:24] if isinstance(k, str))[:600]
+        try:
+            pr = self.ctx.project()
+            pdir = pr.dir if pr and pr.dir else ""
+            if pdir:
+                tool = os.path.join(HERE, "tools", "pipeline.py")
+                subprocess.run(["python3", tool, pdir, "stage", "concept", "done", f"Approved: {concept}"], capture_output=True, timeout=10)
+                subprocess.run(["python3", tool, pdir, "next", "Check the Spec table, then approve it before CAD"], capture_output=True, timeout=10)
+        except Exception:
+            pass
+        self.request(f'I approve the concept "{concept}" on the page "{title}". Its dimensions: {dims}. '
+                     "Go on to the Spec stage: turn these into the Spec table, check them against the human numbers, and ask me to approve it.")
+        return "ok"
+
+    def _pipeline(self, lane=None, **kw):
+        self.lane = lane
+        self.broadcast({"type": "lane", "lane": lane})
 
     def _mic(self, on, reason="", **kw):
         self.broadcast({"type": "mic", "on": on, "reason": reason})
@@ -178,6 +280,10 @@ class WebUI:
         def work():
             try:
                 ok = self.ctx.set_module(name, bool(on))
+                if ok and on:
+                    hook = getattr(self.ctx.plugins[name][0], "ON_CLICK", None)      # a module may greet or get ready when you switch it on by hand
+                    if callable(hook):
+                        threading.Thread(target=hook, args=(self.ctx,), daemon=True).start()
                 if ok:
                     self.ctx.cfg("modules")[name] = bool(on)           # what you leave on by hand starts with Hommie next time; voice wake-ups don't count
                 if not ok and on:
@@ -319,7 +425,7 @@ class WebUI:
                 "settings": self.settings_view(), "plugins": self.plugins_view(), "modules": self.modules_view(),
                 "dirs": list(self.ctx.dirs), "can_listen": self.ctx.service("listen") is not None,
                 "adds": self.adds_view(), "panels": self.panels_view(), "can_mic": hasattr(self.ctx, "set_mic"), "mic_on": getattr(self.ctx, "mic_on", True),
-                "can_images": self.ctx.plugins.get("images", (None, ""))[1] == "ok"}
+                "can_images": self.ctx.plugins.get("images", (None, ""))[1] == "ok", "lane": getattr(self, "lane", None)}
 
     # ── actions from the browser ──
     def request(self, text):
@@ -420,6 +526,8 @@ class WebUI:
                     return self._send(403, b"forbidden")
                 if u.path == "/":
                     return self._send(200, page().replace("__TOKEN__", ui.token).encode(), "text/html; charset=utf-8")
+                if u.path.startswith("/canvas"):
+                    return ui.canvas_get(self, u)
                 if u.path == "/favicon.ico":
                     return self._send(204)
                 if u.path == "/events" and parse_qs(u.query).get("t", [""])[0] == ui.token:
@@ -462,6 +570,8 @@ class WebUI:
                     body = json.loads(self.rfile.read(n) or b"{}")
                 except ValueError:
                     return self._send(400, b"bad json")
+                if path == "/canvas/approve":
+                    return self._send(200, json.dumps({"note": ui.canvas_approve(body)}).encode(), "application/json")
                 if path == "/api/detail":
                     return self._send(200, json.dumps(ui.get_detail(body.get("plugin"), body.get("id"))).encode(), "application/json")
                 if path == "/api/say" and str(body.get("text", "")).strip():

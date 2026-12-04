@@ -151,6 +151,7 @@ class SpeechStream:
             return
         if self.queued == 0:
             self.ctx.emit("state", state="speaking")
+        self.ctx.emit("partial", text=sentence.strip())          # the words go on screen now; the voice follows once rendered
         self.queued += 1
         self.said.append(text)
         self.todo.put(text)
@@ -615,6 +616,12 @@ class Context:
     def set_module(self, name, on):
         return self.activate(name) if on else self.deactivate(name)
 
+    def project(self):
+        """The live projects object (name, dir) of the loaded projects plugin, or None. Plugins are loaded under their own
+        module names, so `from plugins import projects` would give a second, empty copy: always ask the context instead."""
+        mod = self.plugins.get("projects", (None, ""))[0]
+        return getattr(mod, "_p", None) if mod is not None else None
+
     def modules(self):
         """What the Modules strip shows: every lazy module, its state, and the MB it uses (measured when switched on, plus RAM())."""
         out = []
@@ -627,7 +634,7 @@ class Context:
                     extra = float(mod.RAM(self) or 0)
                 except Exception:
                     extra = 0.0
-            out.append({"name": name, "label": getattr(mod, "LABEL", name), "on": status == "ok", "status": status,
+            out.append({"name": name, "label": getattr(mod, "LABEL", name), "help": getattr(mod, "HELP", ""), "on": status == "ok", "status": status,
                         "ram_mb": round(self._ram.get(name, 0.0) + extra) if status == "ok" else 0})
         return out
 

@@ -23,6 +23,7 @@ from hommie.core import HERE
 PRIORITY = 66
 LAZY = True
 LABEL = "Browser"
+HELP = "Lets Hommie drive a private Brave window: open pages, read, click, type. Asks before risky clicks."
 DEFAULTS = {"port": 9333, "idle_minutes": 10, "max_actions_per_minute": 40,
             "deny": r"gmail|mail\.google|accounts\.google|paypal|bank|1password|lastpass|bitwarden|dashlane|keepass",
             "search": "https://duckduckgo.com/?q="}

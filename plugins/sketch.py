@@ -16,6 +16,7 @@ PRIORITY = 76
 REQUIRES = ["PIL"]
 LAZY = True                                                  # off until you click the Annotate chip or say "annotate"
 LABEL = "Annotate"
+HELP = "Freezes the screen so you can draw marks and notes; she then changes the FreeCAD model to match."
 WORDS = (r"annotate|mark (?:this|it|that|the (?:screen|model)) up|mark up|draw on (?:my |the )?(?:screen|model|cad|stool)|"
          r"sketch on (?:my |the )?screen|let me (?:draw|mark|sketch|annotate)|open the (?:sketch|drawing|annotation) (?:layer|tool)")
 TRIGGERS = [rf"\b(?:{WORDS})\b"]
@@ -66,7 +67,11 @@ def _state(ctx):
 
 class Sketch:
     def __init__(self, ctx, cfg):
-        self.ctx, self.cfg, self.busy, self.closing = ctx, cfg, False, False
+        self.ctx, self.cfg, self.busy, self.closing, self.from_canvas = ctx, cfg, False, False, False
+
+    def start_from_canvas(self):
+        self.from_canvas = True
+        return self.start()
 
     def start(self):
         if self.busy:
@@ -101,10 +106,32 @@ class Sketch:
             self.busy = False
             self._tidy()
 
+    def _canvas(self):
+        """Text about the Canvas window if it was showing a page (it reports its page every 2 s), else ''."""
+        try:
+            pr = self.ctx.project()
+            ui = next(b for b in self.ctx.services("background") if hasattr(b, "canvas_cur"))
+            cur, seen = ui.canvas_cur
+            if not cur or time.time() - seen > 6:
+                return ""
+            d = os.path.join(pr.dir, "artifacts")
+            with open(os.path.join(d, "index.json")) as f:
+                it = next(i for i in json.load(f) if i["file"] == cur)
+        except Exception:
+            return ""
+        return (f"CANVAS: Hommie's Canvas window was open on the page '{it['title']}' (v{it['version']}, file {os.path.join(d, cur)})"
+                + (", and the user pressed Annotate inside the Canvas. " if self.from_canvas else ". ")
+                + "If the marks are on that page, they are about it: read that file, write the improved page as a new complete HTML file in the "
+                f"project folder {pr.dir}, and show it with python3 {os.path.join(HERE, 'tools', 'show.py')} {pr.dir} "
+                f"\"{it['title']}\" <file> (same title, so it becomes the next version). Keep every dimension a named variable. "
+                "Marks on the FreeCAD window or elsewhere are about that instead. Say in one or two spoken sentences what changed.\n")
+
     def _send(self, folder, data):
         ctx = self.ctx
         ctx.emit("state", state="thinking")
-        state = _state(ctx)
+        canvas = self._canvas()
+        self.from_canvas = False
+        state = "(the user was marking the Canvas page, not FreeCAD; ignore this)" if self.from_canvas_flag(canvas) else _state(ctx)
         script = ""
         try:
             path = os.path.splitext(json.loads(state)["file"])[0] + ".py"
@@ -118,7 +145,7 @@ class Sketch:
             return
         prompt = PROMPT.format(annotated=os.path.join(folder, "annotated.png"), clean=os.path.join(folder, "clean.png"),
                                w=data["image"][0], h=data["image"][1], shapes=json.dumps(data["shapes"]),
-                               message=data["message"] or "(none, the marks speak for themselves)", state=state, script=script)
+                               message=data["message"] or "(none, the marks speak for themselves)", state=state, script=script) + ("\n" + canvas if canvas else "")
         ctx.log(f"sketch: {len(data['shapes'])} marks, message: {data['message'] or '-'}")
         with ctx.lock:
             reply = brain.ask(prompt)
@@ -127,6 +154,10 @@ class Sketch:
             ctx.say(reply)
         else:
             ctx.emit("state", state="idle")
+
+    @staticmethod
+    def from_canvas_flag(canvas):
+        return "pressed Annotate inside the Canvas" in canvas
 
     def _tidy(self):
         try:

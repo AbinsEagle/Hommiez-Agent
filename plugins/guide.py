@@ -24,6 +24,7 @@ PRIORITY = 72
 REQUIRES = ["PIL"]
 LAZY = True                                                  # off until you click the Screen guide chip or ask for it
 LABEL = "Screen guide"
+HELP = "Shows where to click next on your real screen, step by step, for any software."
 START_WORDS = (r"guide me|walk me through|on (?:my )?screen|highlight|point (?:me )?(?:to|at)|show me where|"
                r"where (?:do i|can i) (?:click|find|go)|where(?:'s| is| are) the .{1,40}?(?:tool|button|menu|option|icon|panel|tab|setting)")
 LOOK_WORDS = (r"(?:take a |have a |a )?(?:look|see|check|view|watch|peek)\b.{0,25}?\b(?:screens?|monitors?|displays?)|"
@@ -52,6 +53,7 @@ class Guide:
         self.ctx, self.cfg = ctx, cfg
         self.proc, self.thread = None, None
         self.stop, self.nudge, self.repeat = threading.Event(), threading.Event(), threading.Event()
+        self.shown, self.awaiting = False, 0.0        # shown: a highlight is on screen; awaiting: when the chip was clicked and a goal is expected
 
     @property
     def active(self):
@@ -95,13 +97,19 @@ class Guide:
         self.thread = threading.Thread(target=self._run, args=(goal,), daemon=True)
         self.thread.start()
 
+    def voice_on(self):
+        """Steps are spoken only when the voice is on (Models, or the Voice button). With it off the highlights go one by one, silently."""
+        return self.ctx.service("tts") is not None
+
     def _say(self, text):
-        if self.cfg["speak"] and text:
+        if self.cfg["speak"] and text and self.voice_on():
             threading.Thread(target=self.ctx.say, args=(text,), daemon=True).start()
 
     def _look(self, goal, history, event):
-        self.overlay(cmd="hide")
-        time.sleep(0.35)                                        # let the overlay vanish so the model sees the bare app
+        if self.shown:
+            self.shown = False
+            self.overlay(cmd="hide")
+            time.sleep(0.35)                                    # let the overlay vanish so the model sees the bare app
         img = vision.capture()
         res, err = vision.look(img, goal, history, event, self.cfg["model"])
         return img, res, err
@@ -154,6 +162,7 @@ class Guide:
             vision.EYE.close()
 
     def _show(self, res, img, n):
+        self.shown = True
         label = res.get("label") or res.get("say") or ""
         if res.get("box"):
             self.overlay(cmd="show", box=vision.to_pixels(res["box"], img.width, img.height),
@@ -213,6 +222,15 @@ def setup(ctx):
     cfg = ctx.cfg("guide", DEFAULTS)
     g = _guide = Guide(ctx, cfg)
 
+    def warm():                                              # so the first step has no start-up delay: overlay window and the eye are ready
+        try:
+            g.overlay(cmd="hide")
+            if cfg["model"].startswith("claude:"):
+                vision.EYE.warm(cfg["model"].split(":", 1)[1])
+        except Exception:
+            pass
+    threading.Thread(target=warm, daemon=True).start()
+
     def goal_of(m, text):
         goal = (m.groupdict().get("goal") or "").strip(" .?!") or text.strip(" .?!")
         return re.sub(r"^(?:to|how to|how do i|how i can|how can i|where)\s+", "", goal, flags=re.I) or text
@@ -242,6 +260,20 @@ def setup(ctx):
         vision.EYE.close()
         return "Okay, guide closed."
 
+    def goal_cmd(m, text):
+        if not g.awaiting or time.time() - g.awaiting > 90:
+            g.awaiting = 0.0
+            return None
+        g.awaiting = 0.0
+        if re.search(r"\b(?:never ?mind|cancel|forget it|no thanks?|stop)\b", text, re.I):
+            return "Okay, no guide."
+        if re.search(LOOK_RX, text, re.I):
+            g.look(text)
+            return "Looking at your screens."
+        g.start(goal_of(m, text))
+        return "On it."
+
+    ctx.command(r"^(?P<goal>.{3,})$", goal_cmd, "guide_goal", priority=91)     # the next words after the chip click are the goal
     ctx.command(START_RX, start_cmd, "guide_start", priority=74)
     # plain "look at my screen(s)": no clicking steps, just see everything and talk about it (inspiration, a design, a page)
     ctx.command(LOOK_RX, look_cmd, "guide_look", priority=75)
@@ -251,6 +283,12 @@ def setup(ctx):
                 active_only(repeat_cmd), "guide_repeat", priority=88)
     ctx.command(r"\b(?:stop|cancel|close|hide|end|exit|dismiss)\b.*\b(?:guide|overlay|highlight)\b|\bthat'?s enough\b",
                 active_only(stop_cmd), "guide_stop", priority=89)
+
+def ON_CLICK(ctx):
+    """The Screen guide chip was switched on by hand: be ready at once and ask what to guide, so the next words start it."""
+    if _guide:
+        _guide.awaiting = time.time()
+        ctx.say("Guide's ready. What do you want me to show you on screen?")
 
 def teardown(ctx):
     if _guide:

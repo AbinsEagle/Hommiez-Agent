@@ -1,0 +1,44 @@
+/* Material 3 tokens and parts for Hommie's Canvas and the pages shown in it. Seed colour: teak. Dark by default, light on request. */
+:root{color-scheme:dark light;
+ --p:#FFB784;--on-p:#4F2600;--pc:#703900;--on-pc:#FFDCC4;
+ --sc:#4C3A2D;--on-sc:#F4DECF;--tc:#3B4A2E;--on-tc:#D3E8C0;
+ --bg:#141415;--s0:#0F0F10;--s1:#1B1B1D;--s2:#212123;--s3:#2A2A2C;--s4:#313133;
+ --on:#E6E1DC;--onv:#CFC4BB;--ol:#988F87;--olv:#4B453F;--err:#FFB4AB;--ok:#8FD3A8;
+ --e1:0 1px 2px rgba(0,0,0,.3),0 1px 3px 1px rgba(0,0,0,.15);
+ --ease:cubic-bezier(.2,0,0,1);--font:"Google Sans","Google Sans Text",Roboto,"Segoe UI",system-ui,sans-serif}
+@media (prefers-color-scheme:light){:root:not([data-theme=dark]){
+ --p:#8B4F1F;--on-p:#fff;--pc:#FFDCC4;--on-pc:#2F1500;--sc:#F4DECF;--on-sc:#2B170B;--tc:#D3E8C0;--on-tc:#0F2005;
+ --bg:#FFF8F5;--s0:#fff;--s1:#FBF2EC;--s2:#F5ECE6;--s3:#EFE6E0;--s4:#E9E0DA;
+ --on:#201A17;--onv:#52443C;--ol:#85746B;--olv:#D7C2B8;--err:#BA1A1A;--ok:#276A3E;--e1:0 1px 2px rgba(0,0,0,.2),0 1px 3px 1px rgba(0,0,0,.1)}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--on);font:400 14px/20px var(--font);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit}
+.state{position:relative;overflow:hidden}
+.state::after{content:"";position:absolute;inset:0;background:currentColor;opacity:0;transition:opacity .15s var(--ease);pointer-events:none}
+.state:hover::after{opacity:.08}.state:focus-visible::after{opacity:.12}.state:active::after{opacity:.12}
+:focus-visible{outline:2px solid var(--p);outline-offset:2px}
+.btn{height:40px;padding:0 24px;border-radius:20px;border:0;font-weight:500;letter-spacing:.1px;cursor:pointer;display:inline-flex;gap:8px;align-items:center;justify-content:center;transition:transform .12s var(--ease),box-shadow .2s}
+.btn:active{transform:scale(.97)}.btn:disabled{opacity:.38;cursor:default}
+.btn.filled{background:var(--p);color:var(--on-p)}.btn.tonal{background:var(--sc);color:var(--on-sc)}
+.btn.text{background:transparent;color:var(--p);padding:0 12px}
+.btn svg{width:18px;height:18px;fill:currentColor}
+.card{background:var(--s2);border-radius:16px;padding:16px}
+.card.hi{background:var(--s3)}.card h3{margin:0 0 8px;font:500 14px/20px var(--font);color:var(--onv);letter-spacing:.1px}
+.seg{display:inline-flex;border:1px solid var(--ol);border-radius:20px;overflow:hidden}
+.seg button{height:32px;padding:0 14px;border:0;border-right:1px solid var(--ol);background:transparent;color:var(--on);cursor:pointer;font-size:13px;font-weight:500;display:inline-flex;gap:6px;align-items:center}
+.seg button:last-child{border-right:0}.seg button[aria-pressed=true]{background:var(--sc);color:var(--on-sc)}
+.chip{height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--ol);background:transparent;color:var(--onv);cursor:pointer;font-size:13px;font-weight:500;display:inline-flex;gap:6px;align-items:center}
+.chip[aria-pressed=true]{background:var(--sc);color:var(--on-sc);border-color:transparent}
+.tabs{display:flex;border-bottom:1px solid var(--olv);overflow-x:auto}
+.tabs button{flex:1;min-width:96px;height:48px;border:0;background:transparent;color:var(--onv);font-weight:500;cursor:pointer;position:relative}
+.tabs button[aria-selected=true]{color:var(--p)}
+.tabs button[aria-selected=true]::before{content:"";position:absolute;left:12px;right:12px;bottom:0;height:3px;border-radius:3px 3px 0 0;background:var(--p)}
+.sl{display:grid;gap:2px;margin:10px 0}.sl label{display:flex;justify-content:space-between;color:var(--onv);font-size:13px}.sl label b{color:var(--on);font-weight:500;font-variant-numeric:tabular-nums}
+.sl input{appearance:none;-webkit-appearance:none;width:100%;height:20px;background:transparent;margin:0;cursor:pointer}
+.sl input::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(to right,var(--p) var(--f,50%),var(--s4) var(--f,50%))}
+.sl input::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;border-radius:50%;background:var(--p);margin-top:-8px;box-shadow:var(--e1);transition:transform .12s var(--ease)}
+.sl input:active::-webkit-slider-thumb{transform:scale(1.15)}
+table.kv{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+table.kv td{padding:6px 0;border-bottom:1px solid var(--olv)}table.kv td:last-child{text-align:right;font-weight:500}table.kv tr:last-child td{border-bottom:0}
+.muted{color:var(--onv)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}

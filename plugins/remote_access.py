@@ -6,6 +6,7 @@ import json, re, shutil, socket, subprocess, threading, time
 PRIORITY = 60
 LAZY = True                      # off until you click the Remote access chip or ask for it
 LABEL = "Remote access"
+HELP = "One click to reach this desktop from your tablet (Tailscale + Sunshine); keeps the laptop awake."
 ON_WORDS = r"\b(?:start|turn on|enable|open|switch on)\b.*\bremote (?:access|control|desktop)\b"
 OFF_WORDS = r"\b(?:stop|turn off|disable|close|switch off|end)\b.*\bremote (?:access|control|desktop)\b"
 TRIGGERS = [ON_WORDS, OFF_WORDS]
