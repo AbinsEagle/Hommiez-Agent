@@ -191,9 +191,17 @@ Example:
 - At each height y the plan shape is scaled so its width equals the front curve's width at y and its depth equals the side curve's depth at y.
   The plan only gives the shape of the section; its size comes from the side and front curves.
 - `locked` lists the curves the user drew by hand. Never change a locked curve unless the user asks for that curve by name.
+- The three curves share sizes: side and front give the height, side and plan the depth, front and plan the width. When the user
+  draws one curve in the sketch panel, the other two are stretched to match it.
+- The user draws these in the Canvas sketch panel (Side, Top and Front canvases). The first touch turns a parametric body into
+  a sketchBody with the same form; every drawn or dragged curve is added to `locked` and saved back into the spec file.
 
 ## Face parts
 Parts sit on the body's surface: on a chamfer or a curve they follow the surface and tilt with it.
+- On `front`, `back`, `left`, `right`: give the centre height `y` and the offset across the face (`x` on front/back, `z` on left/right),
+  measured from the body's axis.
+- On `top`: give `x` and `z`. The part sits where you would see it from above: a flat top, a dome, or the slope of a wedge.
+- When the body changes (an edit, a drawn curve), parts re-seat on the new surface by themselves. The validator says when one no longer fits.
 
 | field | default | meaning |
 |---|---|---|

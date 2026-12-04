@@ -1,7 +1,7 @@
 /* Hommiez spec viewer: turns a JSON form spec into a three.js model (needs three.min.js, OrbitControls.js, spec-core.js, m3.css).
    Units are mm. Y is up, +Z is the front, +X is the right side.
    SpecView.build(spec)                  -> THREE.Group (bodies + face parts), userData.bounds
-   SpecView.renderViews(spec, {size, mask}) -> {front, side, top, iso} PNG data URLs (used by render.js and the evals)
+   SpecView.renderViews(spec, {size, mask, parts}) -> {front, side, top, iso} PNG data URLs (render.js, evals); parts:false = body only
    SpecView.mount(spec, {title, note, file}) -> the Canvas page: 3D + front/side/top, dimensions, checks, Approve */
 (function () {
   "use strict";
@@ -58,7 +58,8 @@
   /* a face part placed on the surface: local Z = the surface normal, local X across the face */
   function basis(sp, face) {
     const n = new THREE.Vector3(...sp.n).normalize();
-    let X = face === "top" ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0).cross(n).normalize();
+    // across the face: horizontal on the sides; on top, the x axis laid onto the (maybe sloping) surface
+    let X = face === "top" ? new THREE.Vector3(1, 0, 0).addScaledVector(n, -n.x).normalize() : new THREE.Vector3(0, 1, 0).cross(n).normalize();
     if (X.lengthSq() < 1e-6) X = new THREE.Vector3(1, 0, 0);
     const Y = n.clone().cross(X).normalize();
     return new THREE.Matrix4().makeBasis(X, Y, n).setPosition(sp.x, sp.y, sp.z);
@@ -87,15 +88,17 @@
     return g;
   }
 
-  function build(spec) {
+  /* fast = a live edit: no crease lines (the costly part); they come back with the next full build */
+  function build(spec, fast, noParts) {
     const root = new THREE.Group();
     C.layout(spec).forEach((L) => {
       const g = bodyGeometry(L); if (!g) return;
       const mesh = new THREE.Mesh(g, material(L.body)); mesh.userData.body = L.body.id || L.index; root.add(mesh);
+      if (fast) return;
       const e = new THREE.LineSegments(new THREE.EdgesGeometry(g, 28), new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28 }));
       e.userData.edges = true; root.add(e);
     });
-    (spec.parts || []).forEach((p) => { try { const o = partObject(spec, p); if (o) root.add(o); } catch (err) { console.warn("part", p, err); } });
+    if (!noParts) (spec.parts || []).forEach((p) => { try { const o = partObject(spec, p); if (o) root.add(o); } catch (err) { console.warn("part", p, err); } });
     root.userData.bounds = C.bounds(spec);
     return root;
   }
@@ -124,7 +127,7 @@
     o = o || {}; const S = o.size || 640, maskOnly = !!o.mask;
     const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: false });
     r.setPixelRatio(1); r.setSize(S, S, false);
-    const scene = new THREE.Scene(), obj = build(spec), B = obj.userData.bounds; lights(scene); scene.add(obj);
+    const scene = new THREE.Scene(), obj = build(spec, false, o.parts === false), B = obj.userData.bounds; lights(scene); scene.add(obj);
     const mats = new Map(); obj.traverse((x) => { if (x.isMesh) mats.set(x, x.material); });
     const black = new THREE.MeshBasicMaterial({ color: 0x000000 });
     const setMask = (on) => obj.traverse((x) => { if (x.isMesh) x.material = on ? black : mats.get(x); if (x.userData.edges) x.visible = !on; });
@@ -192,7 +195,7 @@
     const human = () => { const g = new THREE.Group(), m = new THREE.MeshStandardMaterial({ color: 0x7a8590, roughness: 0.9, transparent: true, opacity: 0.5 });
       const b = new THREE.Mesh(new THREE.CylinderGeometry(150, 120, 1450, 20), m); b.position.y = 725; g.add(b);
       const h = new THREE.Mesh(new THREE.SphereGeometry(105, 20, 16), m); h.position.y = 1650; g.add(h); return g; };
-    const api = { spec, stage, side, bar, scene: sc, rebuild: null, onChange: [] };
+    const api = { spec, stage, side, bar, scene: sc, rebuild: null, onChange: [], lastMs: 0, validate: () => C.validate(spec), object: () => obj };
     function aspect() { return stage.clientWidth / Math.max(1, stage.clientHeight); }
     function frame(move) {
       const B = obj.userData.bounds;
@@ -201,13 +204,19 @@
       cam = view === "iso" ? persp : ortho;
       const c = place(cam, view, B, aspect()); oc.object = cam; oc.target.copy(c); oc.enableRotate = view === "iso"; oc.update();
     }
-    function rebuild(next, keepView) {
+    // light = a live edit (a drag, a stroke): rebuild the model only; dimensions and checks follow once the edits pause
+    let slow = 0;
+    function rebuild(next, keepView, light) {
+      const t0 = performance.now();
       if (next) api.spec = spec = next;
       if (obj) { sc.remove(obj); dispose(obj); }
-      obj = build(spec); obj.traverse((x) => { if (x.userData.edges) x.visible = showEdges; }); sc.add(obj);
+      obj = build(spec, light); obj.traverse((x) => { if (x.userData.edges) x.visible = showEdges; }); sc.add(obj);
       ground(obj.userData.bounds);
-      table(); checks(); frame(!keepView);
-      api.onChange.forEach((f) => f(spec));
+      clearTimeout(slow);
+      if (light) slow = setTimeout(() => rebuild(null, true), 260); else { table(); checks(); }
+      frame(!keepView);
+      api.lastMs = performance.now() - t0;
+      api.onChange.forEach((f) => f(spec, light));
     }
     api.rebuild = rebuild;
     function resize() { const w = stage.clientWidth, h = stage.clientHeight; r.setSize(w, h, false); persp.aspect = w / Math.max(1, h); persp.updateProjectionMatrix(); if (obj && cam === ortho) place(ortho, view, obj.userData.bounds, aspect()); }
@@ -215,7 +224,8 @@
     // side panel: dimensions, checks, approve
     const dimc = $("div", "card"), chk = $("div", "card"), ok = $("button", "btn filled state");
     ok.innerHTML = '<svg viewBox="0 0 24 24"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg>Approve this form';
-    side.append(dimc, chk, ok);
+    const slot = $("div"); slot.style.display = "contents"; api.slot = slot;
+    side.append(slot, dimc, chk, ok);
     function table() {
       const B = obj.userData.bounds, rows = [["Width (x)", B.size[0]], ["Height (y)", B.size[1]], ["Depth (z)", B.size[2]]];
       C.bodies(spec).forEach((b, i) => rows.push([(b.id || "body " + (i + 1)) + "", b.shape + (b.material ? ", " + b.material : "")]));
@@ -238,5 +248,7 @@
     return api;
   }
 
-  window.SpecView = { build, renderViews, place, plugins: [], mount: (spec, cfg) => new Promise((res) => { const go = () => res(mount(spec, cfg)); document.body ? go() : addEventListener("DOMContentLoaded", go); }) };
+  // SpecView.current is the mounted viewer (one per page), for tests and for the sketch panel's helpers
+  window.SpecView = { build, renderViews, place, plugins: [], current: null,
+    mount: (spec, cfg) => new Promise((res) => { const go = () => res(window.SpecView.current = mount(spec, cfg)); document.body ? go() : addEventListener("DOMContentLoaded", go); }) };
 })();

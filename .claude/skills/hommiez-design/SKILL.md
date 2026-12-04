@@ -43,6 +43,12 @@ Angles: a chamfer `c` deep and `h` tall is `atan(h / c)` from horizontal. Say bo
 - FRONT: seen from +z, x to the right. SIDE: seen from the left, **front on the right**. TOP: from above, **front at the bottom**.
 - Orthographic views share one scale; the label gives overall sizes and there is a scale bar.
 
+## When the user draws
+The Canvas page for a spec has a sketch panel: Side, Top and Front canvases with the body's outline. What the user draws or drags is
+saved into the same spec file as a `sketchBody` with plain-number curves, and the curve name is added to `locked`.
+Read the spec file again before every change: the user may have drawn since your last edit. Never change a locked curve unless
+the user names it ("make the side profile...", "the top view..."). If a request can only be met by changing a locked curve, say so and ask.
+
 ## Exploring directions
 One spec per direction (`<name>-a.json`, `<name>-b.json`, `<name>-c.json`), each shown with its own title. Each must pass validate.js.
 
@@ -50,5 +56,6 @@ One spec per direction (`<name>-a.json`, `<name>-b.json`, `<name>-c.json`), each
 - `reference/dsl.md`: every shape and part, fields, defaults, ranges, an example each. Generated from the code.
 - `reference/form-recipes.md` and `reference/recipes/*.json`: the tested starting points.
 - `scripts/validate.js`, `scripts/render.js`: as above. `scripts/gen-docs.js` regenerates both reference files after a code or recipe change.
-- `evals/`: scored test cases (silhouette overlap against reference views). See `evals/README.md`.
+- `evals/`: scored test cases (silhouette overlap against reference views), and `evals/sketch.test.js`, which draws in the sketch
+  panel with a mouse and checks the 3D result. See `evals/README.md`.
 - Geometry lives in `hommie/vendor/spec-core.js` (shared by the browser viewer and these scripts) and `hommie/vendor/spec-view.js` (three.js).

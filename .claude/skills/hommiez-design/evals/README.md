@@ -53,3 +53,9 @@ To test the agent: give it `prompt` (and the reference images), let it follow SK
 
 The three starting cases (`pebble-speaker`, `leaning-console`, `floating-hub`) use references rendered from their expected specs,
 so for now they test the pipeline and the agent's numbers, not its eye. Replace them with real photo silhouettes as you collect them.
+
+## The sketch panel test
+`node evals/sketch.test.js` opens the spec viewer headless and uses the mouse like a person: it draws a side profile with a sharp
+top chamfer and a curved undercut, and a pebble-shaped plan, then checks the 3D side and top views against the drawings
+(IoU at least 0.97, outline deviation at most 2 percent). It also checks live updates (under 50 ms), undo and redo, dragging and
+double-tapping points, that face parts re-seat on the new surface, and that turning each recipe into curves keeps its form.

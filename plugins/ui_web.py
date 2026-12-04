@@ -16,6 +16,20 @@ from hommie.core import HERE, speakable
 PRIORITY = 90
 DEFAULTS = {"port": 8765, "open_window": True}
 
+_SHOW = None
+
+
+def _show():
+    """tools/show.py, loaded once: it knows how spec pages are built."""
+    global _SHOW
+    if _SHOW is None:
+        import importlib.util
+        sp = importlib.util.spec_from_file_location("hommie_show", os.path.join(HERE, "tools", "show.py"))
+        _SHOW = importlib.util.module_from_spec(sp)
+        sp.loader.exec_module(_SHOW)
+    return _SHOW
+
+
 class WebUI:
     def __init__(self, ctx):
         self.ctx, self.cfg = ctx, ctx.cfg("ui_web", DEFAULTS)
@@ -212,6 +226,43 @@ class WebUI:
                 h.wfile.write(body)
                 return
         return h._send(404, b"not found")
+
+    def canvas_spec(self, body):
+        """The sketch panel on a spec page saved its spec. The file to write comes from the page itself (show.py records it),
+        never from the message, so a page can only save back to the spec it was made from, inside the open project."""
+        try:
+            pr = self.ctx.project()
+            pdir = os.path.realpath(pr.dir) if pr and pr.dir else ""
+            if not pdir:
+                return {"ok": False, "error": "no project is open"}
+            art = os.path.join(pdir, "artifacts", os.path.basename(str(body.get("artifact", ""))))
+            if not art.endswith(".html") or not os.path.isfile(art):
+                return {"ok": False, "error": "that page is gone"}
+            with open(art, encoding="utf-8") as fh:
+                meta = _show().read_meta(fh.read())
+            if not meta:
+                return {"ok": False, "error": "this page is not a spec page"}
+            spec = body.get("spec")
+            if not isinstance(spec, dict) or not (isinstance(spec.get("body"), dict) or isinstance(spec.get("bodies"), list)):
+                return {"ok": False, "error": "not a spec"}
+            target = os.path.realpath(os.path.join(pdir, meta["file"]))
+            if not target.startswith(pdir + os.sep) or not target.endswith(".json") or os.sep + "artifacts" + os.sep in target:
+                return {"ok": False, "error": "the spec file is outside the project"}
+            try:                                                 # only ever overwrite a spec: never chat.json, pipeline.json, ...
+                with open(target, encoding="utf-8") as fh:
+                    old = json.load(fh)
+            except (OSError, ValueError):
+                return {"ok": False, "error": "the spec file is missing or not a spec"}
+            if not isinstance(old, dict) or not (isinstance(old.get("body"), dict) or isinstance(old.get("bodies"), list)):
+                return {"ok": False, "error": "that file is not a spec"}
+            for path, text in ((target, _show().dump_spec(spec)), (art, _show().viewer_page(spec, meta.get("title", ""), meta["file"]))):
+                tmp = path + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as fh:
+                    fh.write(text)
+                os.replace(tmp, path)
+            return {"ok": True, "file": meta["file"]}
+        except Exception as e:
+            return {"ok": False, "error": str(e)[:200]}
 
     def canvas_approve(self, body):
         """Approve was pressed on a concept page: record it in the pipeline and tell Hommie to carry on to the Spec."""
@@ -564,12 +615,14 @@ class WebUI:
                 path, ok = urlparse(self.path).path, True
                 try:
                     n = int(self.headers.get("Content-Length", 0))
-                    limit = 70_000_000 if path == "/api/image" else 20000
+                    limit = 70_000_000 if path == "/api/image" else 400_000 if path == "/canvas/spec" else 20000
                     if n > limit:
                         return self._send(413, b"too big")
                     body = json.loads(self.rfile.read(n) or b"{}")
                 except ValueError:
                     return self._send(400, b"bad json")
+                if path == "/canvas/spec":
+                    return self._send(200, json.dumps(ui.canvas_spec(body)).encode(), "application/json")
                 if path == "/canvas/approve":
                     return self._send(200, json.dumps({"note": ui.canvas_approve(body)}).encode(), "application/json")
                 if path == "/api/detail":

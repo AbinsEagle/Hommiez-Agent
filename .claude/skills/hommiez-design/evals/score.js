@@ -12,38 +12,9 @@
 // scale can be the reference: the score measures form and proportion. Size is checked separately against expected.json.
 "use strict";
 const fs = require("fs"), path = require("path");
-const { core, readSpec, page, renderViews } = require("../scripts/lib");
+const { core, readSpec, page, renderViews, compare } = require("../scripts/lib");
 const C = core();
 const CASES = path.join(__dirname, "cases"), VIEWS = ["front", "side", "top"];
-
-// runs in the page: binarise both images against their own corner colour, crop, fit into N x N, count overlap
-async function iouInPage([a, b, N]) {
-  const load = (u) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error("bad image")); i.src = u; });
-  async function grid(u) {
-    const im = await load(u), W = im.naturalWidth, H = im.naturalHeight, cv = document.createElement("canvas"); cv.width = W; cv.height = H;
-    const x = cv.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, W, H); x.drawImage(im, 0, 0); const d = x.getImageData(0, 0, W, H).data;
-    const lum = (k) => 0.299 * d[k] + 0.587 * d[k + 1] + 0.114 * d[k + 2];
-    const bg = [0, W - 1, (H - 1) * W, H * W - 1].map((p) => lum(p * 4)).sort((p, q) => p - q)[2];
-    const fg = new Uint8Array(W * H); let x0 = W, x1 = -1, y0 = H, y1 = -1;
-    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) if (Math.abs(lum((j * W + i) * 4) - bg) > 60) { fg[j * W + i] = 1; x0 = Math.min(x0, i); x1 = Math.max(x1, i); y0 = Math.min(y0, j); y1 = Math.max(y1, j); }
-    const g = new Uint8Array(N * N); if (x1 < 0) return g;
-    const bw = x1 - x0 + 1, bh = y1 - y0 + 1, s = Math.max(bw, bh) / N, ox = (N - bw / s) / 2, oy = (N - bh / s) / 2;
-    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const sx = Math.floor(x0 + (i + 0.5 - ox) * s), sy = Math.floor(y0 + (j + 0.5 - oy) * s);
-      if (sx >= x0 && sx <= x1 && sy >= y0 && sy <= y1) g[j * N + i] = fg[sy * W + sx]; }
-    return g;
-  }
-  // outline deviation: the farthest any point of one outline is from the other outline (Hausdorff distance),
-  // as a share of the longer side. Small for an honest size difference, large for a missing chamfer or undercut.
-  function outline(g) { const pts = []; for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { if (!g[j * N + i]) continue;
-    if (i === 0 || j === 0 || i === N - 1 || j === N - 1 || !g[j * N + i - 1] || !g[j * N + i + 1] || !g[(j - 1) * N + i] || !g[(j + 1) * N + i]) pts.push(i, j); } return pts; }
-  function far(P, Q) { let worst = 0; for (let k = 0; k < P.length; k += 2) { let best = Infinity;
-    for (let m = 0; m < Q.length; m += 2) { const dx = P[k] - Q[m], dy = P[k + 1] - Q[m + 1], d = dx * dx + dy * dy; if (d < best) { best = d; if (d === 0) break; } }
-    if (best > worst) worst = best; } return Math.sqrt(worst); }
-  const A = await grid(a), B = await grid(b); let inter = 0, uni = 0;
-  for (let k = 0; k < A.length; k++) { inter += A[k] & B[k]; uni += A[k] | B[k]; }
-  const oa = outline(A), ob = outline(B);
-  return { iou: uni ? inter / uni : 1, dev: oa.length && ob.length ? Math.max(far(oa, ob), far(ob, oa)) / N : 1 };
-}
 
 const dataUrl = (f) => "data:image/png;base64," + fs.readFileSync(f).toString("base64");
 
@@ -55,7 +26,7 @@ async function scoreCase(pg, dir, candFile) {
   const masks = await renderViews(pg, cand, { size: 512, mask: true }), res = {};
   for (const view of VIEWS) {
     const ref = path.join(dir, `ref-${view}.png`);
-    if (fs.existsSync(ref)) res[view] = await pg.evaluate(iouInPage, [dataUrl(ref), masks[view], 256]);
+    if (fs.existsSync(ref)) res[view] = await compare(pg, dataUrl(ref), masks[view]);
   }
   const avg = (k) => { const v2 = Object.values(res).map((x) => x[k]); return v2.length ? v2.reduce((p, q) => p + q, 0) / v2.length : 0; };
   const worst = (k) => Math.min(...Object.values(res).map((x) => x[k]));

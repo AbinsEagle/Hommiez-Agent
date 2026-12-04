@@ -172,7 +172,7 @@
     const y0 = Math.max(Math.min(...side.map((p) => p[1])), Math.min(...front.map((p) => p[1])));
     const y1 = Math.min(Math.max(...side.map((p) => p[1])), Math.max(...front.map((p) => p[1])));
     // heights: an even grid plus every sharp point of either curve, so creases stay crisp
-    const H = new Set(); const N = 48; for (let k = 0; k <= N; k++) H.add(+(y0 + (y1 - y0) * k / N).toFixed(3));
+    const H = new Set(); const N = 64; for (let k = 0; k <= N; k++) H.add(+(y0 + (y1 - y0) * k / N).toFixed(3));
     const sharpY = new Set(); [body.side, body.front].forEach((c) => c.forEach((p) => { if (p[2] && p[1] > y0 - EPS && p[1] < y1 + EPS) { H.add(+p[1].toFixed(3)); sharpY.add(+p[1].toFixed(3)); } }));
     const R = [];
     [...H].sort((a, b) => a - b).forEach((y, i, arr) => {
@@ -184,16 +184,23 @@
     return R;
   }
 
+  const unitPlan = new WeakMap();
   /* plan outline for a ring of size w x d, as unit-free points [[x, z, sharp]] around the centre; same point count for every ring */
   function planPoints(body, w, d) {
     const plan = (SHAPES[body.shape] || {}).plan;
     if (plan === "points") {
-      let p = smooth(body.plan, true, 10);
-      let area = 0; for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; area += a[0] * b[1] - b[0] * a[1]; }
-      if (area < 0) p = p.slice().reverse();
-      const xs = p.map((q) => q[0]), zs = p.map((q) => q[1]);
-      const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
-      return p.map((q) => [((q[0] - x0) / (x1 - x0 || 1) - 0.5) * w, ((q[1] - z0) / (z1 - z0 || 1) - 0.5) * d, q[2]]);
+      let u = unitPlan.get(body.plan);
+      if (!u) {                                  // the drawn plan, smoothed once, counter-clockwise, scaled to a 1 x 1 box
+        const per = Math.max(3, Math.min(10, Math.round(120 / Math.max(3, body.plan.length))));
+        let p = smooth(body.plan, true, per), area = 0;
+        for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; area += a[0] * b[1] - b[0] * a[1]; }
+        if (area < 0) p = p.slice().reverse();
+        const xs = p.map((q) => q[0]), zs = p.map((q) => q[1]);
+        const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
+        u = p.map((q) => [(q[0] - x0) / (x1 - x0 || 1) - 0.5, (q[1] - z0) / (z1 - z0 || 1) - 0.5, q[2]]);
+        unitPlan.set(body.plan, u);
+      }
+      return u.map((q) => [q[0] * w, q[1] * d, q[2]]);
     }
     if (plan === "super") {
       const n = opt(body, "roundness"), N = 96, out = [];
@@ -214,15 +221,24 @@
   /* ---------- the whole spec ---------- */
   function bodies(spec) { return spec.bodies || (spec.body ? [spec.body] : []); }
 
-  /* resolve stacking: returns [{body, y0, y1, rings(absolute)}] */
+  /* resolve stacking: returns [{body, index, base, y0, y1, rings(absolute)}]. base = where the body's own y = 0 sits.
+     Cached per spec object: treat a spec as immutable (copy it to change it) or call layout.clear(spec). */
+  const cache = new WeakMap();
   function layout(spec) {
+    if (spec && typeof spec === "object" && cache.has(spec)) return cache.get(spec);
+    const out = computeLayout(spec);
+    if (spec && typeof spec === "object") cache.set(spec, out);
+    return out;
+  }
+  layout.clear = (spec) => cache.delete(spec);
+  function computeLayout(spec) {
     const out = []; let top = 0;
     bodies(spec).forEach((b, i) => {
       const base = num(b.y) ? b.y : (i === 0 ? 0 : top);
       // drawn curves keep their own heights (y = 0 is this body's base), so part heights match what was drawn
       const rs = profileRings(b).map((r) => Object.assign({}, r, { y: r.y + base, cx: r.cx + (b.x || 0), cz: r.cz + (b.z || 0) }));
       const y0 = rs.length ? rs[0].y : base, y1 = rs.length ? rs[rs.length - 1].y : base;
-      out.push({ body: b, index: i, y0, y1, rings: rs });
+      out.push({ body: b, index: i, base, y0, y1, rings: rs });
       top = y1;
     });
     return out;
@@ -244,7 +260,14 @@
     L = L || pickBody(spec, part);
     if (!L) return null;
     const face = part.face || "front";
-    if (face === "top") { const R = L.rings[L.rings.length - 1]; return { x: R.cx + (part.x || 0), y: R.y, z: R.cz + (part.z || 0), n: [0, 1, 0], sec: R }; }
+    if (face === "top") {                        // what you see from above at (x, z): a flat cap, a dome, a wedge's slope
+      const ax = (L.body.x || 0) + (part.x || 0), az = (L.body.z || 0) + (part.z || 0), y = topAt(L, ax, az);
+      if (y === null) return null;
+      const e = 1, h = (dx, dz) => topAt(L, ax + dx, az + dz), hx1 = h(e, 0), hx0 = h(-e, 0), hz1 = h(0, e), hz0 = h(0, -e);
+      const gx = hx1 !== null && hx0 !== null ? (hx1 - hx0) / (2 * e) : 0, gz = hz1 !== null && hz0 !== null ? (hz1 - hz0) / (2 * e) : 0;
+      const l = Math.hypot(gx, 1, gz);
+      return { x: ax, y, z: az, n: [-gx / l, 1 / l, -gz / l], sec: null };
+    }
     const y = part.y, S = sectionAt(L, y); if (!S) return null;
     const pts = planPoints(L.body, S.w, S.d), fb = face === "front" || face === "back";
     // lateral offset of the part, measured from the body's axis; the section centre can drift (a one-sided chamfer)
@@ -263,6 +286,27 @@
     if (face === "back") return { x: S.cx + u, y, z: S.cz + out, n: [0, ny, -nh], sec: S };
     if (face === "right") return { x: S.cx + out, y, z: S.cz + u, n: [nh, ny, 0], sec: S };
     return { x: S.cx + out, y, z: S.cz + u, n: [-nh, ny, 0], sec: S };
+  }
+
+  /* is (x, z) inside the section r (absolute coordinates)? */
+  function inSection(body, r, x, z) {
+    if (!(r.w > 1e-6 && r.d > 1e-6)) return false;
+    const pts = planPoints(body, r.w, r.d), px = x - r.cx, pz = z - r.cz; let inside = false;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const a = pts[i], b = pts[j];
+      if ((a[1] > pz) !== (b[1] > pz) && px < (b[0] - a[0]) * (pz - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside; }
+    return inside;
+  }
+  /* the height of the body's top seen from above at (x, z), or null when (x, z) is beside the body */
+  function topAt(L, x, z) {
+    const R = L.rings;
+    for (let i = R.length - 1; i >= 0; i--) {
+      if (!inSection(L.body, R[i], x, z)) continue;
+      if (i === R.length - 1) return R[i].y;
+      let lo = R[i].y, hi = R[i + 1].y;
+      for (let k = 0; k < 14 && hi - lo > 1e-3; k++) { const mid = (lo + hi) / 2, S = sectionAt(L, mid); if (S && inSection(L.body, S, x, z)) lo = mid; else hi = mid; }
+      return lo;
+    }
+    return null;
   }
 
   function pickBody(spec, part) {
@@ -356,8 +400,18 @@
       if (!L) { E(`${where}: no body at y=${p.y}. Bodies span ` + Ls.map((x) => `${f1(x.y0)}..${f1(x.y1)}`).join(", ") + "."); return; }
       const [pw, ph] = partSize(p), wall = opt(L.body, "wall"), m = wall;
       if (face === "top") {
-        const R = L.rings[L.rings.length - 1], ux = Math.abs(p.x || 0) + pw / 2, uz = Math.abs(p.z || 0) + ph / 2;
-        if (ux > R.w / 2 - m + EPS || uz > R.d / 2 - m + EPS) E(`${where}: it needs ${f1(2 * ux)} x ${f1(2 * uz)} mm of top surface but the top is ${f1(R.w)} x ${f1(R.d)} mm (less ${m} mm margin each side). Move it toward the centre or make it smaller.`);
+        // the footprint plus a wall-thick margin must all be top surface; it should not bend under the part (a plain slope is fine)
+        const ax = (L.body.x || 0) + (p.x || 0), az = (L.body.z || 0) + (p.z || 0), hw = pw / 2, hd = ph / 2;
+        const miss = [[1, 1], [-1, 1], [1, -1], [-1, -1], [1, 0], [-1, 0], [0, 1], [0, -1]].find(([i, k]) => topAt(L, ax + i * (hw + m), az + k * (hd + m)) === null);
+        if (miss) {
+          const R = L.rings[L.rings.length - 1];
+          E(`${where}: it needs a ${f1(pw + 2 * m)} x ${f1(ph + 2 * m)} mm patch of top surface (with ${m} mm margin) at x=${f1(p.x || 0)}, z=${f1(p.z || 0)}, but the top ends before ` +
+            `x=${f1((p.x || 0) + miss[0] * (hw + m))}, z=${f1((p.z || 0) + miss[1] * (hd + m))}. The very top is ${f1(R.w)} x ${f1(R.d)} mm. Move it toward the centre or make it smaller.`);
+        } else {
+          const h = (i, k) => topAt(L, ax + i * hw, az + k * hd), c = topAt(L, ax, az), q = [h(1, 1), h(-1, 1), h(1, -1), h(-1, -1)];
+          const twist = Math.abs(q[0] + q[3] - q[1] - q[2]) / 2, sag = Math.abs(c - (q[0] + q[1] + q[2] + q[3]) / 4), bend = Math.max(twist, sag);
+          if (bend > 1) W(`${where}: the top is not flat under it (it bends ${f1(bend)} mm across the part), so it will not sit flat. Move it to a flatter spot or make it smaller.`);
+        }
       } else {
         const lo = p.y - ph / 2, hi = p.y + ph / 2;
         if (lo < L.y0 - EPS || hi > L.y1 + EPS) { E(`${where}: it spans y=${f1(lo)}..${f1(hi)} but the body spans ${f1(L.y0)}..${f1(L.y1)}. Move "y" to between ${f1(L.y0 + ph / 2)} and ${f1(L.y1 - ph / 2)}.`); return; }

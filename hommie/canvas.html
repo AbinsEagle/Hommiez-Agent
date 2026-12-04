@@ -46,6 +46,9 @@ async function poll(){try{const r=await fetch("/canvas/list?t="+T+"&cur="+encode
    if(items.length){const newest=fresh.length?fresh.sort((a,b)=>b.ts-a.ts)[0]:null;if(newest)show(newest);else if(!items.some(i=>i.file===cur))show(items[items.length-1]);else draw()}
    else{cur=null;draw();$("#empty").hidden=false;if(frame){frame.remove();frame=null}}}}catch(e){$("#meta").textContent="Waiting for Hommie…"}}
 $("#ann").onclick=async()=>{const b=$("#ann");b.disabled=true;snack("Opening the drawing layer…");try{await fetch("/canvas/annotate?t="+T+"&cur="+encodeURIComponent(cur||""),{cache:"no-store"})}catch(e){}setTimeout(()=>{b.disabled=false},4000)};
+addEventListener("message",async e=>{if(!frame||e.source!==frame.contentWindow||!e.data||e.data.hommie!=="spec-save")return;
+ const reply=d=>{try{frame.contentWindow.postMessage(Object.assign({hommie:"spec-saved"},d),"*")}catch(x){}};
+ try{const r=await fetch("/canvas/spec",{method:"POST",headers:{"X-Hommie-Token":T},body:JSON.stringify({artifact:cur,spec:e.data.spec})});reply(await r.json())}catch(x){reply({ok:false,error:"Hommie is not reachable"})}});
 addEventListener("message",async e=>{if(!frame||e.source!==frame.contentWindow||!e.data||e.data.hommie!=="approve")return;
  try{await fetch("/canvas/approve",{method:"POST",headers:{"X-Hommie-Token":T},body:JSON.stringify({title:String(e.data.title||"").slice(0,120),concept:String(e.data.concept||"").slice(0,120),dims:e.data.dims||[]})});snack("Approved "+e.data.concept+". Hommie has the dimensions.")}catch(x){snack("Could not reach Hommie. Try again.")}});
 poll();setInterval(poll,2000);
