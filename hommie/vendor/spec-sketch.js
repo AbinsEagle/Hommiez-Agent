@@ -22,61 +22,11 @@
     open: '<svg viewBox="0 0 24 24"><path d="M12 17a2 2 0 1 0 0-4 2 2 0 0 0 0 4m6-9h-1V6A5 5 0 0 0 7.1 5l1.9.6A3.1 3.1 0 0 1 15.1 6v2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2"/></svg>',
   };
 
-  /* ---------- curve maths ---------- */
+  /* ---------- curve maths: shared with scripts/curve.js through SpecCore.curves ---------- */
   const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
-  function dedupe(pts) {
-    const out = [];
-    pts.forEach((p) => { const q = out[out.length - 1]; if (q && dist(p, q) < 0.01) { if (p[2]) q[2] = 1; } else out.push(p.slice()); });
-    if (out.length > 1 && dist(out[0], out[out.length - 1]) < 0.01) { const l = out.pop(); if (l[2]) out[0][2] = 1; }
-    return out;
-  }
-  function rdp(pts, eps) {                                     // Ramer-Douglas-Peucker on an open run, keeps both ends
-    if (pts.length < 3) return pts.slice();
-    const a = pts[0], b = pts[pts.length - 1], L = dist(a, b); let idx = -1, dmax = -1;
-    for (let i = 1; i < pts.length - 1; i++) { const p = pts[i];
-      const d = L < 1e-9 ? dist(p, a) : Math.abs((b[0] - a[0]) * (a[1] - p[1]) - (a[0] - p[0]) * (b[1] - a[1])) / L;
-      if (d > dmax) { dmax = d; idx = i; } }
-    if (dmax <= eps) return [a, b];
-    const l = rdp(pts.slice(0, idx + 1), eps), r = rdp(pts.slice(idx), eps); return l.slice(0, -1).concat(r);
-  }
-  function simplifyClosed(pts, eps) {                          // sharp points always survive: the curve is cut at them first
-    const n = pts.length; if (n <= 4) return pts.map((p) => p.slice());
-    let cuts = []; pts.forEach((p, i) => { if (p[2]) cuts.push(i); });
-    if (cuts.length < 2) { const a = cuts.length ? cuts[0] : 0; let far = a, fd = -1;
-      pts.forEach((p, i) => { const d = dist(p, pts[a]); if (d > fd) { fd = d; far = i; } }); cuts = [a, far].sort((x, y) => x - y); }
-    const out = [];
-    for (let k = 0; k < cuts.length; k++) {
-      const i0 = cuts[k], i1 = cuts[(k + 1) % cuts.length], piece = [];
-      for (let i = i0; ; i = (i + 1) % n) { piece.push(pts[i]); if (i === i1 && piece.length > 1) break; }
-      rdp(piece, eps).slice(0, -1).forEach((p) => out.push(p.slice()));
-    }
-    return out;
-  }
-  const tidy = (c) => c.map((p) => p[2] ? [r1(p[0]), r1(p[1]), 1] : [r1(p[0]), r1(p[1])]);
-
-  /* a parametric body as three curves, in the body's own coordinates (x from its axis, y from its base, z from its axis) */
-  function derive(spec, i) {
-    const L = C.layout(spec)[i], b = L.body;
-    if (b.shape === "sketchBody") return { side: b.side, plan: b.plan, front: b.front };
-    const bx = b.x || 0, bz = b.z || 0;
-    const R = L.rings.map((r) => ({ y: r.y - L.base, w: Math.max(r.w, 0), d: Math.max(r.d, 0), cx: r.cx - bx, cz: r.cz - bz, s: r.sharp ? 1 : 0 }));
-    const side = dedupe(R.map((r) => [r.cz + r.d / 2, r.y, r.s]).concat(R.slice().reverse().map((r) => [r.cz - r.d / 2, r.y, r.s])));
-    const front = dedupe(R.map((r) => [r.cx + r.w / 2, r.y, r.s]).concat(R.slice().reverse().map((r) => [r.cx - r.w / 2, r.y, r.s])));
-    let big = R[0]; R.forEach((r) => { if (r.w * r.d > big.w * big.d) big = r; });
-    const plan = dedupe(C.planPoints(b, big.w, big.d).map((p) => [p[0] + big.cx, p[1] + big.cz, p[2] ? 1 : 0]));
-    return { side: tidy(simplifyClosed(side, 0.2)), plan: tidy(simplifyClosed(plan, 0.2)), front: tidy(simplifyClosed(front, 0.2)) };
-  }
-
-  /* the three curves must agree: side and front share the height, side and plan the depth, front and plan the width.
-     The curve just edited wins; the other two are stretched to match (undo puts them back). */
-  const ext = (c, k) => { let a = Infinity, b = -Infinity; c.forEach((p) => { a = Math.min(a, p[k]); b = Math.max(b, p[k]); }); return [a, b]; };
-  function remap(c, k, to) { const from = ext(c, k), span = from[1] - from[0];
-    return c.map((p) => { const q = p.slice(); q[k] = r1(span < 1e-6 ? (to[0] + to[1]) / 2 : to[0] + (p[k] - from[0]) * (to[1] - to[0]) / span); return q; }); }
-  function sync(b, key) {
-    if (key === "side") { b.front = remap(b.front, 1, ext(b.side, 1)); b.plan = remap(b.plan, 1, ext(b.side, 0)); }
-    if (key === "front") { b.side = remap(b.side, 1, ext(b.front, 1)); b.plan = remap(b.plan, 0, ext(b.front, 0)); }
-    if (key === "plan") { b.front = remap(b.front, 0, ext(b.plan, 0)); b.side = remap(b.side, 0, ext(b.plan, 1)); }
-  }
+  const { simplifyClosed, tidy } = C.curves;
+  const derive = (spec, i) => C.curves.derive(spec, i);
+  const sync = (b, key) => C.curves.sync(b, key, false);       // the user's own edit wins: stretch the other curves to match
 
   /* a hand-drawn stroke (mm) -> a curve: resample evenly, find corners (turning that happens at one spot), simplify */
   function strokeToCurve(raw) {
@@ -212,16 +162,7 @@
     }
 
     /* ---------- edits ---------- */
-    function editable() {                                        // a copy of the spec with this body as a sketchBody
-      const next = clone(spec), list = next.bodies || [next.body], b = list[bi];
-      if (b.shape !== "sketchBody") {
-        const c = derive(spec, bi), nb = { id: b.id, shape: "sketchBody" };
-        ["y", "x", "z", "wall", "material", "color", "name"].forEach((k) => { if (b[k] !== undefined) nb[k] = b[k]; });
-        Object.assign(nb, { side: c.side, plan: c.plan, front: c.front, locked: [] }); if (nb.id === undefined) delete nb.id;
-        if (next.bodies) next.bodies[bi] = nb; else next.body = nb;
-      }
-      return next;
-    }
+    const editable = () => C.curves.toSketch(spec, bi);          // a copy of the spec with this body as a sketchBody
     const bodyOf = (s) => (s.bodies || [s.body])[bi];
     function apply(next, light) { spec = next; api.rebuild(next, true, light); }
     function setCurve(key, c, light) {

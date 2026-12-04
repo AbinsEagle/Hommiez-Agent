@@ -59,3 +59,14 @@ so for now they test the pipeline and the agent's numbers, not its eye. Replace 
 top chamfer and a curved undercut, and a pebble-shaped plan, then checks the 3D side and top views against the drawings
 (IoU at least 0.97, outline deviation at most 2 percent). It also checks live updates (under 50 ms), undo and redo, dragging and
 double-tapping points, that face parts re-seat on the new surface, and that turning each recipe into curves keeps its form.
+
+## The curve tool test
+`node evals/curve.test.js` runs `scripts/curve.js` on `fixtures/drawn-console.json`, a sketchBody whose side profile the user drew
+(`"locked": ["side"]`), with a sharp top chamfer and a curved undercut. It checks that:
+- a locked curve is refused without the user's words (`--asked`), with exit code 3;
+- "Make the top chamfer 10 mm steeper" moves only the side curve's top point (inset 16 to 6 mm, 36.9 to 63.4 degrees), leaves the plan
+  and front untouched, and keeps the side locked;
+- "make the side profile undercut deeper" moves only the undercut points;
+- a size change never stretches another locked curve (it reports a CONFLICT), but does stretch unlocked ones to match;
+- `--dry` saves nothing, a parametric body is refused (exit 4), and an edit that makes a curve cross itself fails and is not saved;
+- `show` names the chamfers and undercuts in mm and degrees.

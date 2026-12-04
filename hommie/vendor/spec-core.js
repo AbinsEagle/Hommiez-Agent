@@ -104,6 +104,23 @@
     return out;
   }
 
+  /* the first pair of non-neighbouring segments of a closed smoothed outline that cross, as control-point indices [i, j], or null.
+     smooth() gives `per` samples per control segment, so sample k belongs to control segment floor(k / per). */
+  function crossing(poly, n) {
+    const m = poly.length, per = m / n, seg = (k) => Math.floor(k / per);
+    const side = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    for (let i = 0; i < m; i++) {
+      const a = poly[i], b = poly[(i + 1) % m];
+      for (let j = i + 2; j < m; j++) {
+        if (i === 0 && j === m - 1) continue;                          // the closing segment touches the first
+        const c = poly[j], d = poly[(j + 1) % m];
+        const d1 = side(a, b, c), d2 = side(a, b, d), d3 = side(c, d, a), d4 = side(c, d, b);
+        if (((d1 > 1e-9 && d2 < -1e-9) || (d1 < -1e-9 && d2 > 1e-9)) && ((d3 > 1e-9 && d4 < -1e-9) || (d3 < -1e-9 && d4 > 1e-9))) return [seg(i), seg(j)];
+      }
+    }
+    return null;
+  }
+
   /* extent of a closed outline [[u, v]] crossed by the horizontal line v = at: [min u, max u] or null */
   function span(poly, at) {
     let lo = Infinity, hi = -Infinity;
@@ -344,7 +361,9 @@
       Object.entries(COMMON).forEach(([k, f]) => check(k, f)); Object.entries(S.fields).forEach(([k, f]) => check(k, f));
       if (b.shape === "sketchBody") ["side", "plan", "front"].forEach((k) => {
         const c = b[k]; if (c == null) return;
-        if (!Array.isArray(c) || c.length < 3 || !c.every((p) => Array.isArray(p) && p.length >= 2 && num(p[0]) && num(p[1]))) E(`${where}: "${k}" must be a list of at least 3 points [a, b] (add a third value 1 to make a point sharp).`);
+        if (!Array.isArray(c) || c.length < 3 || !c.every((p) => Array.isArray(p) && p.length >= 2 && num(p[0]) && num(p[1]))) { E(`${where}: "${k}" must be a list of at least 3 points [a, b] (add a third value 1 to make a point sharp).`); return; }
+        const x = crossing(smooth(c, true, 6), c.length);
+        if (x) E(`${where}: the ${k} curve crosses itself between points ${x[0]}-${(x[0] + 1) % c.length} and ${x[1]}-${(x[1] + 1) % c.length}, so it has no inside. Move a point so the outline goes round once.`);
       });
       const wall = opt(b, "wall"); if (num(wall) && wall < MIN_WALL) E(`${where}: wall is ${wall} mm; walls must be at least ${MIN_WALL} mm. Set "wall": ${MIN_WALL} or more.`);
       if (b.shape === "chamferedSlab" && num(b.chamfer)) {
@@ -442,6 +461,81 @@
     return { min: [x0, y0, z0], max: [x1, y1, z1], size: [x1 - x0, y1 - y0, z1 - z0] };
   }
 
+  /* ---------- curves: a body as its three drawn curves (used by the sketch panel and by scripts/curve.js) ---------- */
+  const r1 = (v) => Math.round(v * 10) / 10;
+  const dist2 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  function dedupe(pts) {
+    const out = [];
+    pts.forEach((p) => { const q = out[out.length - 1]; if (q && dist2(p, q) < 0.01) { if (p[2]) q[2] = 1; } else out.push(p.slice()); });
+    if (out.length > 1 && dist2(out[0], out[out.length - 1]) < 0.01) { const l = out.pop(); if (l[2]) out[0][2] = 1; }
+    return out;
+  }
+  function rdp(pts, eps) {                                     // Ramer-Douglas-Peucker on an open run, keeps both ends
+    if (pts.length < 3) return pts.slice();
+    const a = pts[0], b = pts[pts.length - 1], L = dist2(a, b); let idx = -1, dmax = -1;
+    for (let i = 1; i < pts.length - 1; i++) { const p = pts[i];
+      const d = L < 1e-9 ? dist2(p, a) : Math.abs((b[0] - a[0]) * (a[1] - p[1]) - (a[0] - p[0]) * (b[1] - a[1])) / L;
+      if (d > dmax) { dmax = d; idx = i; } }
+    if (dmax <= eps) return [a, b];
+    const l = rdp(pts.slice(0, idx + 1), eps), r = rdp(pts.slice(idx), eps); return l.slice(0, -1).concat(r);
+  }
+  function simplifyClosed(pts, eps) {                          // sharp points always survive: the curve is cut at them first
+    const n = pts.length; if (n <= 4) return pts.map((p) => p.slice());
+    let cuts = []; pts.forEach((p, i) => { if (p[2]) cuts.push(i); });
+    if (cuts.length < 2) { const a = cuts.length ? cuts[0] : 0; let far = a, fd = -1;
+      pts.forEach((p, i) => { const d = dist2(p, pts[a]); if (d > fd) { fd = d; far = i; } }); cuts = [a, far].sort((x, y) => x - y); }
+    const out = [];
+    for (let k = 0; k < cuts.length; k++) {
+      const i0 = cuts[k], i1 = cuts[(k + 1) % cuts.length], piece = [];
+      for (let i = i0; ; i = (i + 1) % n) { piece.push(pts[i]); if (i === i1 && piece.length > 1) break; }
+      rdp(piece, eps).slice(0, -1).forEach((p) => out.push(p.slice()));
+    }
+    return out;
+  }
+  const tidy = (c) => c.map((p) => p[2] ? [r1(p[0]), r1(p[1]), 1] : [r1(p[0]), r1(p[1])]);
+
+  /* body i as three curves in its own coordinates (x from its axis, y from its base, z from its axis) */
+  function deriveCurves(spec, i) {
+    const L = layout(spec)[i], b = L.body;
+    if (b.shape === "sketchBody") return { side: b.side, plan: b.plan, front: b.front };
+    const bx = b.x || 0, bz = b.z || 0;
+    const R = L.rings.map((r) => ({ y: r.y - L.base, w: Math.max(r.w, 0), d: Math.max(r.d, 0), cx: r.cx - bx, cz: r.cz - bz, s: r.sharp ? 1 : 0 }));
+    const side = dedupe(R.map((r) => [r.cz + r.d / 2, r.y, r.s]).concat(R.slice().reverse().map((r) => [r.cz - r.d / 2, r.y, r.s])));
+    const front = dedupe(R.map((r) => [r.cx + r.w / 2, r.y, r.s]).concat(R.slice().reverse().map((r) => [r.cx - r.w / 2, r.y, r.s])));
+    let big = R[0]; R.forEach((r) => { if (r.w * r.d > big.w * big.d) big = r; });
+    const plan = dedupe(planPoints(b, big.w, big.d).map((p) => [p[0] + big.cx, p[1] + big.cz, p[2] ? 1 : 0]));
+    return { side: tidy(simplifyClosed(side, 0.2)), plan: tidy(simplifyClosed(plan, 0.2)), front: tidy(simplifyClosed(front, 0.2)) };
+  }
+  /* a copy of the spec with body i as a sketchBody of the same form */
+  function toSketch(spec, i) {
+    const next = JSON.parse(JSON.stringify(spec)), list = next.bodies || [next.body], b = list[i];
+    if (b.shape === "sketchBody") return next;
+    const c = deriveCurves(spec, i), nb = {};
+    if (b.id !== undefined) nb.id = b.id; nb.shape = "sketchBody";
+    ["y", "x", "z", "wall", "material", "color", "name"].forEach((k) => { if (b[k] !== undefined) nb[k] = b[k]; });
+    Object.assign(nb, { side: c.side, plan: c.plan, front: c.front, locked: [] });
+    if (next.bodies) next.bodies[i] = nb; else next.body = nb;
+    return next;
+  }
+  /* the three curves share sizes: side+front the height, side+plan the depth, front+plan the width. After curve `key` changed,
+     stretch the others to match. keepLocked: leave locked curves alone and report the mismatch instead (what the agent must do). */
+  const extent = (c, k) => { let a = Infinity, b = -Infinity; c.forEach((p) => { a = Math.min(a, p[k]); b = Math.max(b, p[k]); }); return [a, b]; };
+  function remap(c, k, to) { const from = extent(c, k), sp = from[1] - from[0];
+    return c.map((p) => { const q = p.slice(); q[k] = r1(sp < 1e-6 ? (to[0] + to[1]) / 2 : to[0] + (p[k] - from[0]) * (to[1] - to[0]) / sp); return q; }); }
+  const SHARED = { side: [["front", 1, 1], ["plan", 1, 0]], front: [["side", 1, 1], ["plan", 0, 0]], plan: [["front", 0, 0], ["side", 0, 1]] };
+  const AXIS = { side: ["depth (z)", "height (y)"], front: ["width (x)", "height (y)"], plan: ["width (x)", "depth (z)"] };
+  function syncCurves(b, key, keepLocked) {
+    const notes = [], locked = b.locked || [];
+    SHARED[key].forEach(([other, ko, kk]) => {             // other curve's axis ko must match this curve's axis kk
+      const want = extent(b[key], kk), have = extent(b[other], ko);
+      if (Math.abs(want[0] - have[0]) < 0.05 && Math.abs(want[1] - have[1]) < 0.05) return;
+      if (keepLocked && locked.includes(other)) { notes.push({ curve: other, conflict: true, axis: AXIS[other][ko], want, have }); return; }
+      b[other] = remap(b[other], ko, want); notes.push({ curve: other, conflict: false, axis: AXIS[other][ko], want, have });
+    });
+    return notes;
+  }
+  const curves = { dedupe, rdp, simplifyClosed, tidy, derive: deriveCurves, toSketch, sync: syncCurves, extent, remap, r1 };
+
   return { SHAPES, PARTS, PART_COMMON, COMMON, MATERIALS, MIN_WALL, smooth, span, profileRings, planPoints, layout, sectionAt, surfacePoint, pickBody, partSize,
-    opt, opt2, validate, bounds, bodies };
+    opt, opt2, validate, bounds, bodies, topAt, curves };
 });
