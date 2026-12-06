@@ -348,7 +348,9 @@ class WebUI:
         return True
 
     def quick_view(self):
-        """One-click buttons in the header: a plugin lists them in QUICK = [{"id", "label", "action": fn(ctx), "status": fn(ctx) -> text}]."""
+        """The tools row above the input: a plugin lists them in QUICK = [{"id", "label", "action": fn(ctx), "status": fn(ctx) -> text}].
+        A status starting with "on" shows the tool as running. An entry with "kind": "switch" (plus "group" and "help") is an on/off
+        setting instead: it goes in the Modules list under its group, not in the row."""
         out = []
         for name, (mod, status) in self.ctx.plugins.items():
             if status != "ok":
@@ -358,7 +360,8 @@ class WebUI:
                     text = q["status"](self.ctx) if q.get("status") else ""
                 except Exception:
                     text = ""
-                out.append({"plugin": name, "id": q["id"], "label": q["label"], "status": text})
+                out.append({"plugin": name, "id": q["id"], "label": q["label"], "status": text,
+                            **{k: q[k] for k in ("kind", "group", "help") if q.get(k)}})
         return out
 
     def adds_view(self):

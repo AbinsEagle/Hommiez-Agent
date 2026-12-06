@@ -4,3 +4,4 @@ numpy
 pillow
 piper-tts==1.8.0
 soundfile==0.14.0
+build123d>=0.14          # freecad/b3d.py: CAD built in a background process (OpenCASCADE kernel)

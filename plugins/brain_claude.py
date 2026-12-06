@@ -19,10 +19,11 @@ _brain = None
 class Brain:
     def __init__(self, ctx, cfg):
         self.ctx, self.cfg = ctx, cfg
-        self.proc, self.session, self.allow, self.model = None, None, (), None
+        self.proc, self.session, self.allow, self.model, self.effort = None, None, (), None, None
         self.spent = 0.0                                   # total_cost_usd at the last result (only used by older CLIs)
         self.streams, self.last_spoken = True, False      # streams: ask() can hand text to a SpeechStream as it arrives
         self.stale = False                                 # a module was switched: persona, allowed tools and folders changed
+        self.context_tokens = 0                            # the conversation's size at the last model step (conversation.py starts fresh above a limit)
 
     def _start(self, extra_allow):
         self.close()
@@ -40,7 +41,7 @@ class Brain:
             cmd += ["--resume", self.session]
         self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                      text=True, cwd=HERE)
-        self.allow, self.model = tuple(extra_allow), self.cfg["model"]
+        self.allow, self.model, self.effort = tuple(extra_allow), self.cfg["model"], self.cfg["effort"]
 
     def close(self):
         if self.proc and self.proc.poll() is None:
@@ -50,7 +51,7 @@ class Brain:
     def _turn(self, prompt, extra_allow=(), on_text=None):
         """Returns (reply_text, permission_denials)."""
         if (not self.proc or self.proc.poll() is not None or self.allow != tuple(extra_allow)
-                or self.model != self.cfg["model"] or self.stale):      # restarting resumes the same session with the new instructions
+                or self.model != self.cfg["model"] or self.effort != self.cfg["effort"] or self.stale):      # restarting resumes the same session with the new instructions
             self._start(extra_allow)
         try:
             self.proc.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": prompt}}) + "\n")
@@ -62,6 +63,11 @@ class Brain:
                     continue
                 if e.get("session_id"):
                     self.session = e["session_id"]
+                if e.get("type") == "assistant":                   # each model step: how much it had to read (the conversation so far)
+                    u = (e.get("message") or {}).get("usage") or {}
+                    n = u.get("input_tokens", 0) + u.get("cache_read_input_tokens", 0) + u.get("cache_creation_input_tokens", 0)
+                    if n:
+                        self.context_tokens = n
                 if on_text and e.get("type") == "stream_event":
                     delta = (e.get("event") or {}).get("delta") or {}
                     if delta.get("type") == "text_delta":

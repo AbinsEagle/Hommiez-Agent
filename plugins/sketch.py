@@ -16,7 +16,7 @@ PRIORITY = 76
 REQUIRES = ["PIL"]
 LAZY = True                                                  # off until you click the Annotate chip or say "annotate"
 LABEL = "Annotate"
-HELP = "Freezes the screen so you can draw marks and notes; she then changes the FreeCAD model to match."
+HELP = "Freezes the screen so you can draw marks and notes; she then changes the FreeCAD model or the Canvas page to match."
 WORDS = (r"annotate|mark (?:this|it|that|the (?:screen|model)) up|mark up|draw on (?:my |the )?(?:screen|model|cad|stool)|"
          r"sketch on (?:my |the )?screen|let me (?:draw|mark|sketch|annotate)|open the (?:sketch|drawing|annotation) (?:layer|tool)")
 TRIGGERS = [rf"\b(?:{WORDS})\b"]
@@ -24,6 +24,32 @@ DEFAULTS = {"keep": 5}
 TOOL = os.path.join(HERE, "tools", "sketch.py")
 FREECAD = os.path.join(HERE, "freecad")
 SAVED = os.path.join(FREECAD, "live", "annotations")        # inside the folder the brain may read
+
+CANVAS_PROMPT = """The user marked up the page on Hommie's Canvas window and wants that page changed. This is about the Canvas
+page only: not FreeCAD.
+
+Page on screen: '{title}', version {version}, file {page}. That file is exactly what they marked.
+Annotated screenshot of the whole screen (their marks are rose-coloured): {annotated}
+The same screenshot without marks: {clean}
+Each mark enlarged with what is around it: {crops}
+Their marks, in pixels of the {w}x{h} screenshot: {shapes}
+Their message: "{message}"
+
+How to work:
+1. Read the enlarged mark pictures and the annotated screenshot first. Read every note word for word.
+2. Read the page file. For each mark, find the part of the model it is on (the pin's tip, what a line crosses, what a box or circle
+   holds) and the named value or values in the file that set that part. A pin's note is the instruction for that spot; a line
+   drawn across a part next to a note like "reduce the thickness" marks which dimension is meant (the one measured along that line).
+3. Settle, for every mark: part, value name, old value, new value. If a note gives no amount, make a clear but modest change
+   (about a quarter) and say the numbers. Ask ONE short question and change nothing only if you truly cannot tell which part a
+   mark is on.
+4. Change only what the marks ask. Every other part, size, colour and setting stays exactly as in that version: do not bring back
+   or undo anything from older versions.
+5. Write the whole changed page as one complete HTML file to {out} with the Write tool, then run exactly
+   python3 {show} {pdir} "{title}" {out}
+   as one plain command (no cd, no variables, no && or | chains). It becomes the next version. Use Read/Edit/Write for files,
+   never sed or shell edits.
+6. Reply in one to three sentences: for each mark, which part you changed and the old and new size in millimetres."""
 
 PROMPT = """The user marked up a screenshot of their screen and wants the FreeCAD model changed to match.
 
@@ -106,6 +132,48 @@ class Sketch:
             self.busy = False
             self._tidy()
 
+    @staticmethod
+    def _crops(folder, data):
+        """Each mark cut out of the annotated picture with room around it and enlarged 2x: small text and thin lines stay legible."""
+        try:
+            from PIL import Image
+            img = Image.open(os.path.join(folder, "annotated.png"))
+        except Exception:
+            return []
+        out = []
+        for i, sh in enumerate(data.get("shapes") or []):
+            pts = [sh[k] for k in ("at", "from", "to") if isinstance(sh.get(k), list)] + [p for p in sh.get("points") or [] if isinstance(p, list)]
+            if isinstance(sh.get("box"), list) and len(sh["box"]) == 4:
+                pts += [sh["box"][:2], sh["box"][2:]]
+            if not pts:
+                continue
+            xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+            pad = 140 + (260 if sh.get("note") else 0)             # a pin's note is drawn to the right of it
+            x0, y0 = max(0, min(xs) - 140), max(0, min(ys) - 140)
+            x1, y1 = min(img.width, max(xs) + pad), min(img.height, max(ys) + 140)
+            if x1 - x0 < 20 or y1 - y0 < 20:
+                continue
+            f = os.path.join(folder, f"mark{i + 1}.png")
+            img.crop((x0, y0, x1, y1)).resize(((x1 - x0) * 2, (y1 - y0) * 2), Image.LANCZOS).save(f)
+            what = sh.get("shape") or sh.get("type") or "mark"
+            out.append(f"{f} ({what}{' ' + str(sh['n']) if sh.get('n') else ''}{': ' + repr(sh['note']) if sh.get('note') else ''})")
+        return out
+
+    def _page(self):
+        """(title, version, file, project dir) of the page the Canvas window showed in the last few seconds, or None."""
+        try:
+            pr = self.ctx.project()
+            ui = next(b for b in self.ctx.services("background") if hasattr(b, "canvas_cur"))
+            cur, seen = ui.canvas_cur
+            if not cur or time.time() - seen > 6:
+                return None
+            d = os.path.join(pr.dir, "artifacts")
+            with open(os.path.join(d, "index.json")) as f:
+                it = next(i for i in json.load(f) if i["file"] == cur)
+            return it["title"], it["version"], os.path.join(d, cur), pr.dir
+        except Exception:
+            return None
+
     def _canvas(self):
         """Text about the Canvas window if it was showing a page (it reports its page every 2 s), else ''."""
         try:
@@ -129,6 +197,10 @@ class Sketch:
     def _send(self, folder, data):
         ctx = self.ctx
         ctx.emit("state", state="thinking")
+        page = self._page()
+        if page and (self.from_canvas or not _alive()):
+            self.from_canvas = False
+            return self._ask(self._canvas_prompt(folder, data, page), len(data["shapes"]), data["message"])
         canvas = self._canvas()
         self.from_canvas = False
         state = "(the user was marking the Canvas page, not FreeCAD; ignore this)" if self.from_canvas_flag(canvas) else _state(ctx)
@@ -146,9 +218,32 @@ class Sketch:
         prompt = PROMPT.format(annotated=os.path.join(folder, "annotated.png"), clean=os.path.join(folder, "clean.png"),
                                w=data["image"][0], h=data["image"][1], shapes=json.dumps(data["shapes"]),
                                message=data["message"] or "(none, the marks speak for themselves)", state=state, script=script) + ("\n" + canvas if canvas else "")
-        ctx.log(f"sketch: {len(data['shapes'])} marks, message: {data['message'] or '-'}")
+        self._ask(prompt, len(data["shapes"]), data["message"])
+
+    def _canvas_prompt(self, folder, data, page):
+        title, version, path, pdir = page
+        slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-") or "page"
+        crops = self._crops(folder, data)
+        return CANVAS_PROMPT.format(title=title, version=version, page=path, annotated=os.path.join(folder, "annotated.png"),
+                                    clean=os.path.join(folder, "clean.png"), crops="; ".join(crops) or "(none)",
+                                    w=data["image"][0], h=data["image"][1], shapes=json.dumps(data["shapes"]),
+                                    message=data["message"] or "(none, the notes on the marks say it)",
+                                    out=os.path.join(pdir, slug + ".html"), show=os.path.join(HERE, "tools", "show.py"), pdir=pdir)
+
+    def _ask(self, prompt, n, message):
+        ctx = self.ctx
+        brain = ctx.service("brain")
+        if brain is None:
+            ctx.say("I have no brain loaded to read your marks.")
+            return
+        ctx.log(f"sketch: {n} marks, message: {message or '-'}")
+        ui = next((b for b in ctx.services("background") if hasattr(b, "confirm") and hasattr(b, "pending")), None)
         with ctx.lock:
-            reply = brain.ask(prompt)
+            ctx._tl.confirm = ui.confirm if ui else None          # a blocked step asks with the on-screen Allow / Deny buttons
+            try:
+                reply = brain.ask(prompt)
+            finally:
+                ctx._tl.confirm = None
         ctx.emit("reply", text=reply, source="sketch")
         if reply:
             ctx.say(reply)

@@ -61,16 +61,25 @@ button,input,select{font:inherit;color:inherit}.muted{color:var(--muted)}.bad{co
 .th button{position:absolute;top:2px;right:2px;width:20px;height:20px;border-radius:50%;border:0;background:#000a;color:#fff;cursor:pointer;line-height:1;font-size:12px}
 .composer{flex:none;padding:8px 24px 20px;display:grid;gap:12px}
 .quick{display:flex;flex-wrap:wrap;gap:8px}
-#modules{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px}#modules[hidden]{display:none}
-#modules .mhelp{flex-basis:100%;font-size:12px;color:var(--ink2);line-height:1.5;padding:4px 2px}#modules .mlabel{font-size:12px;color:var(--muted);margin-right:2px}
-#modules .mod{min-height:28px;padding:0 10px;border-radius:14px;border:1px solid var(--line);background:transparent;color:var(--ink2);font-size:13px;display:inline-flex;gap:6px;align-items:center;cursor:pointer}
-#modules .mod:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}#modules .mod:disabled{cursor:default;opacity:.7}
-#modules .mod i{width:8px;height:8px;border-radius:50%;background:var(--outline);opacity:.5}
-#modules .mod.on{background:var(--sec);color:var(--onsec);border-color:transparent}#modules .mod.on i{background:#34a853;opacity:1}
-#modules .mod.busy i{background:#fbbc04;opacity:1;animation:mpulse 1s ease-in-out infinite}#modules .mod em{font-style:normal;font-size:11px;opacity:.75}
-@keyframes mpulse{50%{opacity:.25}}@media (prefers-reduced-motion:reduce){#modules .mod.busy i{animation:none}}
-.composer .quick .btn{min-height:32px;padding:0 12px;border-radius:8px;background:transparent;border:1px solid var(--line);color:var(--ink2);font-size:14px;display:inline-flex;gap:8px;align-items:center;box-shadow:none}
-.composer .quick .btn:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}.composer .quick .btn.on{background:var(--sec);color:var(--onsec);border-color:transparent}.quick .btn em{font-style:normal;font-size:12px;opacity:.8}
+/* the row above the input: tools you can use now on the left, one Modules button on the right that opens every on/off switch */
+.composer{gap:8px;grid-template-columns:minmax(0,1fr)}.tools{display:flex;align-items:center;gap:8px;min-height:32px;margin:0 -4px}.tools[hidden]{display:none}
+.tl{display:flex;align-items:center;gap:2px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none}.tl::-webkit-scrollbar{display:none}
+.tool{display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 12px;border:0;border-radius:4px;background:transparent;color:var(--ink2);font:inherit;font-size:13px;font-weight:500;cursor:pointer;white-space:nowrap;flex:none;transition:background .15s,color .15s,transform .16s cubic-bezier(.23,1,.32,1)}
+.tool:hover{background:color-mix(in srgb,var(--ink) 8%,transparent);color:var(--ink)}.tool:active:not(:disabled){transform:scale(.97)}.tool:disabled{cursor:default}
+.tool i{width:6px;height:6px;border-radius:50%;background:var(--green)}.tool.busy{color:var(--muted)}.tool.busy i{background:var(--yellow);animation:mpulse 1s ease-in-out infinite}
+.tool:focus-visible,.mbtn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.mods{position:relative;flex:none;margin-left:auto}
+.mbtn{display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 8px 0 10px;border:1px solid var(--line);border-radius:4px;background:transparent;color:var(--ink2);font:inherit;font-size:13px;font-weight:500;cursor:pointer;transition:background .15s,transform .16s cubic-bezier(.23,1,.32,1)}
+.mbtn:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}.mbtn:active{transform:scale(.97)}.mbtn[hidden]{display:none}
+.mbtn em{font-style:normal;font-weight:400;color:var(--muted);font-variant-numeric:tabular-nums}.mbtn.busy em{color:var(--yellow);animation:mpulse 1s ease-in-out infinite}
+.mbtn svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;flex:none}.mbtn .chev{transition:transform .2s cubic-bezier(.23,1,.32,1)}.mbtn[aria-expanded=true] .chev{transform:rotate(180deg)}
+.menu.up{top:auto;bottom:40px;left:auto;right:0;transform-origin:bottom right;width:min(400px,calc(100vw - 48px));max-width:none;max-height:min(70vh,560px);overflow:auto;padding:6px;border:1px solid var(--line)}
+.mh{display:flex;justify-content:space-between;gap:8px;padding:10px 10px 4px;font-size:11px;font-weight:500;letter-spacing:.5px;text-transform:uppercase;color:var(--muted)}.mh span{text-transform:none;letter-spacing:0}
+.mrow{display:flex;align-items:center;gap:12px;padding:8px 10px;border-radius:4px;cursor:pointer}.mrow:hover{background:color-mix(in srgb,var(--ink) 6%,transparent)}.mrow.dis{cursor:default}.mrow.dis:hover{background:none}
+.mrow .nm{flex:1;min-width:0}.mrow b{display:block;font-weight:500;font-size:14px;color:var(--ink)}.mrow small{display:block;font-size:12px;line-height:16px;color:var(--muted);margin-top:2px}
+.mrow .mb{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}.mrow .mb.wait{color:var(--yellow)}
+.mfoot{margin:6px 4px 2px;padding:8px 6px 2px;border-top:1px solid var(--line);font-size:12px;line-height:16px;color:var(--muted)}
+@keyframes mpulse{50%{opacity:.25}}@media (prefers-reduced-motion:reduce){.tool.busy i,.mbtn.busy em{animation:none}}
 #f{display:flex;gap:8px;align-items:center;background:var(--sc);border-radius:28px;padding:6px 8px 6px 8px}
 #text{flex:1;min-width:0;height:44px;border:0;background:transparent;padding:0 12px;color:var(--ink);outline:0}#text::placeholder{color:var(--muted)}
 #f:focus-within{box-shadow:inset 0 0 0 2px var(--accent)}
@@ -89,7 +98,7 @@ button,input,select{font:inherit;color:inherit}.muted{color:var(--muted)}.bad{co
 .card{background:var(--surface);border-radius:12px}.card>h2{margin:0;padding:12px 16px 0}.card .body{padding:12px 16px}
 .kv.wide{display:flex;justify-content:space-between;gap:12px;padding:6px 0;font-size:14px;border-bottom:1px solid var(--line)}.kv.wide:last-of-type{border-bottom:0}.kv.wide .k{color:var(--muted)}.kv.wide .v{text-align:right;font-variant-numeric:tabular-nums}
 .bars{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;height:64px;align-items:end;margin:6px 0 4px}.bars .col{display:flex;flex-direction:column;justify-content:flex-end;height:100%;gap:3px}.bars i{display:block;background:var(--accent);border-radius:4px 4px 0 0;min-height:2px}.bars small{text-align:center;font-size:10px;color:var(--muted)}
-p.sm{font-size:12px;line-height:16px;margin:8px 0 0}
+p.sm{font-size:12px;line-height:16px;margin:8px 0 0}.card p.tip{margin:12px 0 0;padding:8px 10px;border-left:2px solid var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent);font-size:12px;line-height:17px;color:var(--ink2)}
 .detail{padding:12px;border-radius:12px;background:var(--sc);display:grid;gap:6px;font-size:12px}.detail h3{margin:0;font-size:16px;font-weight:500}.detail h4{margin:6px 0 0;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
 .detail .kv{display:flex;gap:8px;word-break:break-all}.detail .k{color:var(--muted);min-width:92px}.detail a{color:var(--accent)}.detail pre{margin:0;white-space:pre-wrap;word-break:break-word;font:12px/1.5 ui-monospace,monospace;max-height:220px;overflow:auto}
 .chips{display:flex;gap:8px;flex-wrap:wrap}
@@ -132,7 +141,6 @@ aside#panel.tile{position:static;transform:none;width:auto;border-radius:16px;pa
 .btn{transition:background .15s,box-shadow .15s,transform .16s cubic-bezier(.23,1,.32,1)}.btn:active:not(:disabled),.icon:active{transform:scale(.97)}
 #confirm{align-items:flex-start}#confirm span{display:block;min-width:0}#confirm b{display:block;font-weight:500}#confirm code{display:block;margin-top:2px;font:12px/16px ui-monospace,monospace;max-height:48px;overflow:auto;word-break:break-all;color:var(--ink2)}#confirm code:empty{display:none}
 .surface.compact #stage{height:88px;max-width:180px}.surface.compact .state{padding:10px 24px 4px}.surface.compact .heard{font-size:16px;line-height:22px;min-height:22px}.surface.compact .slabel:empty,.surface.compact .heard:empty{display:none;margin:0}.surface.compact .lat{margin-top:4px}
-.mw{display:inline-flex;align-items:center;gap:2px}.mopen{min-height:28px;padding:0 8px;border-radius:14px;border:0;background:transparent;color:var(--accent);font-size:12px;font-weight:500;cursor:pointer}.mopen:hover{background:color-mix(in srgb,var(--accent) 10%,transparent)}
 .msg,.note{animation:rise .18s cubic-bezier(.23,1,.32,1)}@keyframes rise{from{opacity:0;transform:translateY(4px)}}#log.noanim .msg,#log.noanim .note{animation:none}
 .sw::after{top:2px;left:2px;width:24px;height:24px;transform:scale(.667);transition:transform .2s cubic-bezier(.23,1,.32,1),background .2s}.sw:checked::after{top:2px;left:2px;width:24px;height:24px;transform:translateX(18px)}
 .nav .irow .btn.ghost{opacity:.55}
@@ -154,7 +162,6 @@ body{font-family:"Space Grotesk","IBM Plex Sans","Archivo",system-ui,sans-serif;
 .msg{border-radius:0;padding:6px 0 6px 12px;max-width:100%;background:none}
 .msg.hommie{align-self:stretch;background:none;border-left:2px solid var(--accent);font-size:15px;line-height:22px;color:var(--ink)}
 .msg.you{align-self:stretch;background:none;color:var(--muted);border-left:2px solid var(--line);border-radius:0;padding-left:12px;font-size:13px}
-#modules .mod{border-radius:4px}#modules .mod.on{background:var(--sec);color:var(--onsec);border:1px solid #6b4a2b}
 .btn,.composer .quick .btn,.chip,.chipbtn{border-radius:4px}
 #f{border-radius:6px}.btn.mic{border-radius:50%}
 .status{border-radius:4px}
@@ -179,8 +186,9 @@ body{font-family:"Space Grotesk","IBM Plex Sans","Archivo",system-ui,sans-serif;
   <div id="confirm" role="alertdialog" aria-label="Permission needed"><span><b id="confirmText">Hommie needs your OK to run something.</b><code id="confirmCmd"></code></span><button class="btn" id="yes">Allow</button><button class="btn" id="no">Deny</button></div>
   <div id="tray" hidden></div>
   <footer class="composer">
-   <div id="modules" role="group" aria-label="Modules: switch parts of Hommie on or off to save memory" hidden></div>
-   <div class="quick" id="quick"></div>
+   <div class="tools" id="tools" hidden><div class="tl" id="quick" role="toolbar" aria-label="Tools"></div>
+    <div class="mods"><button class="mbtn" id="modbtn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="modules" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>Modules</span><em id="modn"></em><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
+     <div class="menu up" id="modules" role="dialog" aria-label="Modules and sound" hidden></div></div></div>
    <form id="f"><button class="icon" type="button" id="attach" aria-label="Attach an image" title="Attach, paste or drop an image" hidden><svg viewBox="0 0 24 24"><path d="M21 11.5l-8.5 8.5a5 5 0 0 1-7-7L14 4.5a3.4 3.4 0 0 1 5 5L10.5 18a1.8 1.8 0 0 1-2.5-2.5L15.5 8"/></svg></button><input type="file" id="pick" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden><input id="text" autocomplete="off" placeholder="Type a request…" aria-label="Type a request"><button class="btn tonal mic" type="button" id="mic" aria-pressed="false" aria-label="Talk" title="Talk now (no wake word needed)"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button><button class="btn filled" type="submit">Send</button></form>
   </footer>
  </main>
@@ -228,20 +236,35 @@ function renderStats(s){stats=s;$("#lat").textContent=s.last==null?"":"last answ
 let MODS=[],QUICK=[];
 function renderModules(list){MODS=list;drawBar()}
 function renderQuick(list){QUICK=list;const r=list.find(q=>q.plugin==="remote_access");if(r)lit.remote=/^on/i.test(r.status)?Infinity:0;drawBar()}
-/* one row: a module's switch chip carries its quick action as a small "open"; actions with no module keep their own button */
-let showHelp=false;function drawBar(){const mbox=$("#modules"),qbox=$("#quick"),used=new Set();mbox.textContent="";qbox.textContent="";mbox.hidden=!MODS.length;
- if(MODS.length){mbox.appendChild(el("span","mlabel","Modules"));const hb=el("button","mod","?");hb.type="button";hb.title="What each module does";hb.onclick=()=>{showHelp=!showHelp;drawBar()};hb.style.minWidth="28px";mbox.appendChild(hb);
-  MODS.forEach(m=>{const b=el("button","mod"+(m.on?" on":"")+(m.busy?" busy":""));b.type="button";b.setAttribute("aria-pressed",m.on);
-   const sub=m.busy?(m.on?"stopping…":"starting…"):m.on&&m.ram_mb?m.ram_mb+" MB":m.on?"":/^off$/.test(m.status)?"":"unavailable";
-   b.append(el("i"),el("span","",m.label));if(sub)b.appendChild(el("em","",sub));b.disabled=!!m.busy||(!m.on&&!/^off$/.test(m.status));
-   b.title=(m.help?m.help+" ":"")+(m.on?"On. Click to switch off and free its memory.":/^off$/.test(m.status)?"Off. Click to switch on.":m.status);
-   b.onclick=()=>post("/api/module",{name:m.name,on:!m.on});
-   const w=el("span","mw");w.appendChild(b);const q=QUICK.find(q=>String(q.label).toLowerCase()===String(m.label).toLowerCase());
-   if(q&&/^(open|on)\b/i.test(q.status)){used.add(q);if(!/^on/i.test(q.status)){const o=el("button","mopen","open");o.type="button";o.title="Open "+q.label;o.onclick=()=>{o.disabled=true;o.textContent="opening…";post("/api/quick",{plugin:q.plugin,id:q.id})};w.appendChild(o)}}
-   mbox.appendChild(w)});if(showHelp){const d=el("div","mhelp");MODS.forEach(m=>{if(m.help){const r=el("div");r.append(el("b","",m.label+": "),document.createTextNode(m.help));d.appendChild(r)}});mbox.appendChild(d)}}
- const rest=QUICK.filter(q=>!used.has(q));
- rest.forEach(q=>{const on=/^on/i.test(q.status);const b=el("button","btn"+(on?" on":""));b.append(el("span","",q.label),el("em","",q.status||"run"));
-  b.onclick=()=>{b.disabled=true;b.lastChild.textContent="working…";post("/api/quick",{plugin:q.plugin,id:q.id})};qbox.appendChild(b)})}
+/* The row above the input. Left: the tools you can use now (Canvas, Annotate, FreeCAD...), a green dot when one is running;
+   a module's tool appears once the module is on. Right: one Modules button; its list holds every on/off switch (plugin QUICK
+   entries with kind "switch", like Voice and Listening, then the modules) with what each does and the memory it uses. */
+const isSwitch=q=>q.kind==="switch",isOn=s=>/^on\b/i.test(s||"");let modsOpen=false;
+function drawBar(){const tl=$("#quick");tl.textContent="";
+ QUICK.filter(q=>!isSwitch(q)).forEach(q=>{const on=isOn(q.status),b=el("button","tool");b.type="button";b.appendChild(el("span","",q.label));
+  if(on){const d=el("i");d.setAttribute("aria-hidden","true");b.appendChild(d);b.title=q.label+" is on";b.setAttribute("aria-label",q.label+", on")}
+  b.onclick=()=>{b.disabled=true;b.classList.add("busy");if(!on)b.appendChild(el("i"));post("/api/quick",{plugin:q.plugin,id:q.id})};tl.appendChild(b)});
+ const btn=$("#modbtn"),n=MODS.filter(m=>m.on).length,mb=MODS.reduce((s,m)=>s+(m.on&&m.ram_mb||0),0);
+ btn.hidden=!MODS.length&&!QUICK.some(isSwitch);btn.classList.toggle("busy",MODS.some(m=>m.busy));
+ $("#modn").textContent=MODS.length?n+" on":"";btn.title="Switch modules and sound on or off"+(mb?". On now: "+mb+" MB":"");
+ $("#tools").hidden=btn.hidden&&!tl.children.length;drawMods()}
+function mrow(k,label,help,on,note,wait,disabled,change){const r=el("label","mrow"+(disabled?" dis":"")),t=el("span","nm");t.appendChild(el("b","",label));if(help)t.appendChild(el("small","",help));r.appendChild(t);
+ if(note)r.appendChild(el("span","mb"+(wait?" wait":""),note));const c=el("input","sw");c.type="checkbox";c.setAttribute("role","switch");c.checked=on;c.disabled=disabled;c.dataset.k=k;
+ c.setAttribute("aria-label",label);c.onchange=()=>{c.disabled=true;change(c.checked)};r.appendChild(c);return r}
+function drawMods(){const box=$("#modules");if(!modsOpen)return;const keep=box.contains(document.activeElement)?document.activeElement.dataset.k:null;box.textContent="";
+ const groups={};QUICK.filter(isSwitch).forEach(q=>(groups[q.group||"Switches"]=groups[q.group||"Switches"]||[]).push(q));
+ for(const [g,qs] of Object.entries(groups)){box.appendChild(el("div","mh",g));
+  qs.forEach(q=>box.appendChild(mrow("q:"+q.plugin+":"+q.id,q.label,q.help||"",isOn(q.status),"",false,false,()=>post("/api/quick",{plugin:q.plugin,id:q.id}))))}
+ if(MODS.length){const mb=MODS.reduce((s,m)=>s+(m.on&&m.ram_mb||0),0),h=el("div","mh","Modules");if(mb)h.appendChild(el("span","",mb+" MB in use"));box.appendChild(h);
+  MODS.forEach(m=>{const off=/^off$/.test(m.status),broken=!m.on&&!off;
+   const note=m.busy?(m.on?"stopping…":"starting…"):m.on&&m.ram_mb?m.ram_mb+" MB":broken?"unavailable":"";
+   box.appendChild(mrow("m:"+m.name,m.label,broken?m.status:m.help||"",!!m.on,note,!!m.busy,!!m.busy||broken,v=>post("/api/module",{name:m.name,on:v})))});
+  box.appendChild(el("div","mfoot","Modules that are off use no memory. What you leave on starts with Hommie next time."))}
+ if(keep){const f=box.querySelector('[data-k="'+CSS.escape(keep)+'"]');if(f)f.focus()}}
+function openMods(){modsOpen=true;const m=$("#modules");drawMods();m.hidden=false;requestAnimationFrame(()=>m.classList.add("open"));$("#modbtn").setAttribute("aria-expanded","true")}
+function closeMods(focus){if(!modsOpen)return;modsOpen=false;const m=$("#modules");m.classList.remove("open");$("#modbtn").setAttribute("aria-expanded","false");if(focus)$("#modbtn").focus();setTimeout(()=>{if(!modsOpen)m.hidden=true},160)}
+$("#modbtn").onclick=e=>{e.stopPropagation();modsOpen?closeMods():openMods()};
+document.addEventListener("click",e=>{if(!e.target.closest(".mods"))closeMods()});document.addEventListener("keydown",e=>{if(e.key==="Escape"&&modsOpen)closeMods($("#modules").contains(document.activeElement))});
 /* the project picker: always reachable, even when the Projects tile is hidden in a narrow window */
 let pj=null;
 function renderPjChip(list){pj=list.find(a=>/project/i.test(a.title))||null;const chip=$("#pjchip");chip.hidden=!pj;if(!pj)return;
@@ -285,8 +308,9 @@ function renderLane(L){const b=$("#lane");b.textContent="";b.hidden=!L;if(!L)ret
  if(L.next){const n=el("div","ln");n.append(el("b","","Next: "),document.createTextNode(L.next));b.appendChild(n)}}
 function renderPanels(list){const box=$("#panels");box.textContent="";list.forEach(p=>{const c=el("div","card"),b=el("div","body");
  (p.rows||[]).forEach(([k,v])=>{const r=el("div","kv wide");r.append(el("span","k",k),el("span","v",v));b.appendChild(r)});
- if((p.bars||[]).length){const mx=Math.max(1,...p.bars.map(x=>x[1])),g=el("div","bars");p.bars.forEach(([n,v])=>{const col=el("div","col");const i=el("i");i.style.height=Math.max(2,Math.round(v/mx*100))+"%";i.title=n+": "+v+" tokens";col.append(i,el("small","",n));g.appendChild(col)});
+ if((p.bars||[]).length){const mx=Math.max(1,...p.bars.map(x=>x[1])),g=el("div","bars");p.bars.forEach(([n,v])=>{const col=el("div","col");const i=el("i");i.style.height=Math.max(2,Math.round(v/mx*100))+"%";i.title=p.bars.find(x=>x[0]===n)[2]||(n+": "+v);col.append(i,el("small","",n));g.appendChild(col)});
   if(p.bars_label)b.appendChild(el("p","muted sm",p.bars_label));b.appendChild(g)}
+ if(p.tip){const tp=el("p","tip",p.tip);b.appendChild(tp)}
  if(p.note)b.appendChild(el("p","muted sm",p.note));c.append(el("h2","",p.title),b);box.appendChild(c)})}
 function renderPlugins(list){const box=$("#plugins");box.textContent="";list.forEach(p=>{const r=el("label","row");const n=el("div","nm");n.append(el("b","",p.name),el("small",p.on?"":"bad",p.on?p.doc:p.status));
  const cb=el("input","sw");cb.type="checkbox";cb.checked=p.on;cb.disabled=p.locked||(!p.on&&!/disabled/.test(p.status));cb.setAttribute("aria-label",p.name);

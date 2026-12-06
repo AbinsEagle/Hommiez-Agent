@@ -115,8 +115,10 @@ def _toggle(m, key, off="off"):
     return f"{'Voice' if key == 'voice' else 'Listening'} {'off' if m.cfg[key] == off else 'on'}."
 
 _m = None
-QUICK = [{"id": "voice", "label": "Voice", "action": lambda ctx: _toggle(_m, "voice"), "status": lambda ctx: "off" if _m and _m.cfg["voice"] == "off" else "on"},
-         {"id": "ears", "label": "Listening", "action": lambda ctx: _toggle(_m, "ears"), "status": lambda ctx: "off" if _m and _m.cfg["ears"] == "off" else "on"}]
+QUICK = [{"id": "voice", "label": "Voice", "action": lambda ctx: _toggle(_m, "voice"), "status": lambda ctx: "off" if _m and _m.cfg["voice"] == "off" else "on",
+          "kind": "switch", "group": "Sound", "help": "Speaks her replies aloud. Off: text only, and the voice model's memory is freed."},
+         {"id": "ears", "label": "Listening", "action": lambda ctx: _toggle(_m, "ears"), "status": lambda ctx: "off" if _m and _m.cfg["ears"] == "off" else "on",
+          "kind": "switch", "group": "Sound", "help": "Understands what you say. Off: typing only, and the speech model's memory is freed."}]
 
 def setup(ctx):
     global _m

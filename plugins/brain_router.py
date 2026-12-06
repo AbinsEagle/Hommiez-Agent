@@ -9,17 +9,21 @@ from hommie.agent_tools import SCHEMAS, ToolBox
 from hommie.keys import api_key
 
 PRIORITY = 41                      # after brain_claude (40), which it wraps
-DEFAULTS = {"choice": "claude:haiku", "history_turns": 10}
+DEFAULTS = {"choice": "claude:haiku", "effort": "low", "history_turns": 10}
 CHOICES = [
     ("claude:haiku", "Claude - fast (Haiku)"),
     ("claude:sonnet", "Claude - smarter (Sonnet)"),
+    ("claude:claude-opus-5-5", "Claude - CAD and concepts (Opus 5.5)"),
+    ("claude:claude-fable-5-2", "Claude - most capable, slowest (Fable 5.2)"),
     ("groq:openai/gpt-oss-20b", "Groq - fast (gpt-oss 20B)"),
     ("groq:openai/gpt-oss-120b", "Groq - smarter (gpt-oss 120B)"),
     ("gemini:gemini-3.5-flash", "Gemini - fast (3.5 Flash)"),
     ("gemini:gemini-pro-latest", "Gemini - smarter (Pro, needs paid quota)"),
 ]
 UI_TITLE = "Brain"
-UI = [{"key": "choice", "label": "Who answers", "type": "select", "options": [list(c) for c in CHOICES]}]
+EFFORTS = [("low", "Low - quick replies"), ("medium", "Medium"), ("high", "High - careful CAD and concept work"), ("max", "Max - slowest")]
+UI = [{"key": "choice", "label": "Who answers", "type": "select", "options": [list(c) for c in CHOICES]},
+      {"key": "effort", "label": "How hard Claude thinks", "type": "select", "options": [list(e) for e in EFFORTS]}]
 
 APIS = {   # provider -> (chat-completions URL, env var, name to say out loud)
     "groq": ("https://api.groq.com/openai/v1/chat/completions", "GROQ_API_KEY", "Groq"),
@@ -30,6 +34,14 @@ TOOLS_NOTE = ("You have tools: read_file, list_dir, find_files, grep, write_file
               "own notes). Use them instead of guessing, and never invent file contents. If a tool is refused, say so in one "
               "short sentence. Anything not pre-approved is confirmed out loud by the app, so don't ask the user yourself. "
               "You are speaking aloud: keep replies short, no markdown.")
+
+def _spoken(choice):
+    """'Claude Opus 5.5' / 'Groq, smarter': the name in brackets for Claude, else the label."""
+    label = dict(CHOICES)[choice]
+    inner = re.search(r"[(]([^)]*)[)]", label)
+    if choice.startswith("claude:") and inner:
+        return "Claude " + inner.group(1)
+    return re.sub(r" *[(].*", "", label).replace(" - ", ", ")
 
 class Router:
     streams = True
@@ -49,7 +61,10 @@ class Router:
         provider, _, model = self.choice().partition(":")
         if provider == "claude":
             claude = self.ctx.service("brain", "claude")
-            self.ctx.cfg("brain_claude")["model"] = model      # the dropdown owns Claude's model now
+            bc = self.ctx.cfg("brain_claude")
+            bc["model"] = model                                # the dropdown owns Claude's model now
+            if self.cfg.get("effort") in dict(EFFORTS):
+                bc["effort"] = self.cfg["effort"]
             reply = claude.ask(text, stream=stream) if stream else claude.ask(text)
             self.last_spoken = claude.last_spoken
             return reply
@@ -160,10 +175,13 @@ def setup(ctx):
 
     def pick(choice):
         cfg["choice"] = choice
-        return f"Okay, using {re.sub(r' *[(].*', '', dict(CHOICES)[choice]).replace(' - ', ', ')}."
+        return f"Okay, using {_spoken(choice)}."
 
     def switch_cmd(m, text):
         who = m.group(1).lower().replace("grok", "groq")
+        named = next((c for c, _ in CHOICES if c.startswith("claude:") and who in c), None) if who in ("haiku", "sonnet", "opus", "fable") else None
+        if named:
+            return pick(named)
         if who == "groq" or who == "gemini":
             if not api_key(APIS[who][1]):
                 return f"I can't, there's no {APIS[who][2]} key set."
@@ -173,12 +191,13 @@ def setup(ctx):
         want_big = bool(re.search(r"\b(smart|smarter|big|think harder)\b", text, re.I))
         provider = router.choice().split(":")[0]
         mine = [c for c, _ in CHOICES if c.startswith(provider + ":")]
-        return pick(mine[-1] if want_big else mine[0])
+        big = "claude:claude-opus-5-5" if provider == "claude" else mine[-1]     # Fable is there to pick by name; it is slow for talk
+        return pick(big if want_big else mine[0])
 
     def which_cmd(m, text):
-        return f"I'm using {re.sub(r' *[(].*', '', router.label()).replace(' - ', ', ')}."
+        return f"I'm using {_spoken(router.choice())}" + (f", thinking at {cfg.get('effort', 'low')} effort." if router.choice().startswith("claude:") else ".")
 
-    ctx.command(r"\b(?:use|switch to|switch over to|change to|go to)\s+(?:the\s+)?(groq|grok|gemini|claude)\b", switch_cmd,
+    ctx.command(r"\b(?:use|switch to|switch over to|change to|go to)\s+(?:the\s+)?(groq|grok|gemini|claude|haiku|sonnet|opus|fable)\b", switch_cmd,
                 "brain_switch", priority=60)
     ctx.command(r"\b(?:use|switch to|change to)\b.*\b(smart|smarter|big|fast|faster|quick|small)\b.*\b(?:model|brain)\b"
                 r"|\bthink harder\b", size_cmd, "brain_size", priority=60)
