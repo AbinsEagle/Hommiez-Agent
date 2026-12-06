@@ -14,6 +14,9 @@ browser/
 freecad/*.FCStd
 freecad/*.step
 freecad/*.FCBak
+# CAD version history (private models): kept locally and in the Drive backup, never published
+freecad/history/
+freecad/live/
 
 projects/*/.session
 projects/*/chat.json

@@ -175,10 +175,42 @@ body{font-family:"Space Grotesk","IBM Plex Sans","Archivo",system-ui,sans-serif;
 .btn,.composer .quick .btn,.chip,.chipbtn{border-radius:4px}
 #f{border-radius:6px}.btn.mic{border-radius:50%}
 .status{border-radius:4px}
+/* version history: every saved CAD model, open / compare / pin / restore */
+#hist{width:min(780px,calc(100vw - 32px));max-height:min(86vh,900px);padding:0;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);box-shadow:0 12px 40px rgba(0,0,0,.28);display:none;flex-direction:column;overflow:hidden}
+#hist[open]{display:flex;animation:hin .2s cubic-bezier(.23,1,.32,1)}#hist::backdrop{background:rgba(0,0,0,.32)}
+@keyframes hin{from{opacity:0;transform:scale(.97)}}
+.hh{display:flex;align-items:center;gap:12px;padding:14px 12px 12px 20px;border-bottom:1px solid var(--line)}
+.hh h2{margin:0;font-size:18px;line-height:24px;font-weight:500}.hh select{height:32px;border-radius:4px;border:1px solid var(--line);background:var(--fill);padding:0 8px;max-width:260px}
+.hh .muted{flex:1;font-size:12px;text-align:right}
+.hb{overflow:auto;padding:8px 12px 12px;flex:1;min-height:0}
+.hl{list-style:none;margin:0;padding:0}
+.hr{display:grid;grid-template-columns:112px minmax(0,1fr) auto;gap:14px;align-items:center;padding:10px 8px;border-radius:6px}
+.hr+.hr{border-top:1px solid var(--line)}.hr:hover{background:color-mix(in srgb,var(--ink) 4%,transparent)}
+.hr .tn{width:112px;height:84px;border-radius:4px;background:var(--sc);object-fit:contain;display:block}
+.hr .tn.none{display:grid;place-items:center;color:var(--muted);font-size:11px}
+.hr .l1{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.hr .l1 b{font-weight:600;font-variant-numeric:tabular-nums}
+.hr .who{font-size:11px;line-height:16px;padding:0 6px;border-radius:3px;background:var(--sc);color:var(--ink2)}.hr .who.h{background:var(--sec);color:var(--onsec)}
+.hr .cur{font-size:11px;line-height:16px;padding:0 6px;border-radius:3px;background:color-mix(in srgb,var(--green) 18%,transparent);color:var(--ink)}
+.hr .t{font-size:12px;color:var(--muted)}
+.hr .nt{margin-top:2px;color:var(--ink2);font-size:13px;line-height:18px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
+.hr .ac{display:flex;align-items:center;gap:4px}
+.hr .ac .btn{min-height:32px;padding:0 12px;font-size:13px}.hr .ac .btn.ghost{padding:0 10px}
+.hr .pin{width:32px;height:32px;color:var(--muted)}.hr .pin svg{width:20px;height:20px}.hr .pin[aria-pressed=true]{color:var(--yellow)}.hr .pin[aria-pressed=true] svg{fill:currentColor}
+.hr .btn.sure{background:var(--red);color:#fff}
+.hcmp{margin:4px 0 10px;padding:12px;border:1px solid var(--line);border-radius:6px;background:var(--sc)}.hcmp[hidden]{display:none}
+.hcmp .ct{display:flex;align-items:center;gap:8px;margin-bottom:8px}.hcmp .ct b{flex:1;font-weight:500}
+.hcmp .pics{display:flex;gap:10px;margin-bottom:8px}.hcmp .pics figure{margin:0;flex:1;min-width:0}.hcmp .pics img{width:100%;height:min(200px,22vh);object-fit:contain;background:var(--surface);border-radius:4px;display:block}.hcmp figcaption{font-size:12px;color:var(--muted);margin-top:2px}
+.hcmp table{border-collapse:collapse;font-size:13px;width:100%}.hcmp td{padding:3px 8px 3px 0;vertical-align:top}.hcmp td:first-child{color:var(--muted);white-space:nowrap}.hcmp code{font:12px/16px ui-monospace,monospace}
+.hcmp del{color:var(--red)}.hcmp ins{color:var(--green);text-decoration:none}
+.hf{padding:8px 20px;border-top:1px solid var(--line);font-size:12px;color:var(--ink2)}.hf:empty{padding:0;border:0}
+.hempty{padding:40px 20px;text-align:center;color:var(--muted)}
+@media (max-width:640px){.hh .muted{display:none}.hh{justify-content:space-between}.hr{grid-template-columns:72px minmax(0,1fr)}.hr .tn{width:72px;height:54px}.hr .ac{grid-column:1/-1;justify-content:flex-end}}
+@media (prefers-reduced-motion:reduce){#hist[open]{animation:none}}
 </style></head><body>
 <header class="appbar">
  <div class="ab-l"><span class="logo" aria-hidden="true"></span><span class="title">Hommie</span><div class="pj"><button class="chipbtn none" id="pjchip" type="button" aria-haspopup="menu" aria-expanded="false" hidden><span id="pjname">No project</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button><div class="menu" id="pjmenu" role="menu" hidden></div></div></div>
  <div class="ab-r"><button class="status" id="status" type="button" aria-live="polite" title="Turn the microphone on or off">connecting…</button>
+  <button class="icon" id="histbtn" type="button" aria-label="Version history" aria-haspopup="dialog" title="Version history of your CAD models"><svg viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4v4h4"/><path d="M12 7.5V12l3 2"/></svg></button>
   <button class="icon" id="gear" aria-label="Settings" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-1.7-1L15 3h-4l-.4 3a7.6 7.6 0 0 0-1.7 1l-2.4-1-2 3.4L6.6 11a7.5 7.5 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 1.7 1l.4 3h4l.4-3a7.6 7.6 0 0 0 1.7-1l2.4 1 2-3.4z"/><circle cx="13" cy="12" r="2.8"/></svg></button></div>
 </header>
 <div class="layout">
@@ -212,6 +244,8 @@ body{font-family:"Space Grotesk","IBM Plex Sans","Archivo",system-ui,sans-serif;
  <details><summary>Activity</summary><div class="chips" id="chips"></div><div id="feed" role="log"></div></details></div></aside>
 </div>
 
+<dialog id="hist" aria-labelledby="histt"><div class="hh"><h2 id="histt">History</h2><select id="histm" aria-label="Model"></select><span class="muted" id="histk"></span><button class="icon" id="histx" type="button" aria-label="Close history"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+<div class="hb"><div class="hcmp" id="histc" hidden></div><ol class="hl" id="histl"></ol></div><div class="hf" id="histn" role="status" aria-live="polite"></div></dialog>
 <script>
 const TOKEN="__TOKEN__";
 const NONE=document.createElement("div");const $=s=>document.querySelector(s)||NONE;   // parts of the old page that no longer exist read and write a throwaway node
@@ -436,5 +470,53 @@ function frame(now){requestAnimationFrame(frame);if(document.hidden||now-last<(s
  g.lineCap="round";g.lineWidth=R*.09;g.strokeStyle=rgba(orb,1);g.beginPath();g.arc(cx,cy,R,sweep,sweep+Math.max(.6,Math.min(6,len)));g.stroke();g.lineCap="butt";
  const er=R*(.07+eye*.25);g.fillStyle="#E8DCC4";g.beginPath();g.arc(cx+ex,cy+ey,er,0,7);g.fill();
 }
+
+/* version history window */
+const HS={model:"",data:null,busy:false,timer:null,sure:null};
+const STAR='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>';
+function thumbUrl(v){return "/history/thumb?t="+TOKEN+"&m="+encodeURIComponent(HS.model)+"&v="+v.v+"&k="+Math.round(v.t)}
+function histNote(t){$("#histn").textContent=t||""}
+async function histLoad(model){try{const r=await post("/api/history",{model:model==null?HS.model:model});const d=await r.json();if(d.error){histNote(d.error);return}const sig=JSON.stringify(d);if(sig===HS.sig||HS.sure!=null)return;HS.sig=sig;HS.data=d;HS.model=d.model;histDraw()}catch(e){histNote("Could not load the history.")}}
+function histDraw(){const d=HS.data,sel=$("#histm"),ul=$("#histl");sel.textContent="";
+ d.models.forEach(m=>{const o=el("option","",m.name+" · "+m.count);o.value=m.name;o.selected=m.name===d.model;sel.appendChild(o)});sel.hidden=!d.models.length;
+ $("#histk").textContent=d.models.length?"Keeps the last "+d.keep+" · pinned ones stay":"";
+ const keepFocus=ul.contains(document.activeElement)?document.activeElement.dataset.k:null;ul.textContent="";
+ if(!d.versions.length){const e=el("li","hempty","No versions yet. Save a model in FreeCAD, or let Hommie build one, and every save shows up here.");ul.appendChild(e);return}
+ const cur=d.versions[0].v;
+ d.versions.forEach(v=>{const li=el("li","hr");let tn;
+  if(v.thumb){tn=el("img","tn");tn.src=thumbUrl(v);tn.alt="v"+v.v;tn.loading="lazy"}else tn=el("div","tn none","no picture");
+  const tx=el("div","tx"),l1=el("div","l1");l1.append(el("b","","v"+v.v),el("span","who"+(v.who==="Hommie"?" h":""),v.who));if(v.v===cur)l1.appendChild(el("span","cur","Current"));l1.appendChild(el("span","t",v.when));
+  tx.append(l1,el("div","nt",v.note||""));
+  const ac=el("div","ac");
+  const pin=el("button","icon pin");pin.type="button";pin.innerHTML=STAR;pin.setAttribute("aria-pressed",v.pinned?"true":"false");pin.setAttribute("aria-label",(v.pinned?"Unpin":"Pin")+" v"+v.v);pin.title=v.pinned?"Pinned: never deleted. Click to unpin.":"Pin: keep this version for good";pin.dataset.k="p"+v.v;
+  pin.onclick=()=>histDo("pin",v,{action:v.pinned?"unpin":"pin"});ac.appendChild(pin);
+  if(v.v!==cur){const c=el("button","btn ghost","Compare");c.type="button";c.title="What changed between this and the current version";c.dataset.k="c"+v.v;c.onclick=()=>histDo("compare",v,{other:cur});ac.appendChild(c)}
+  const o=el("button","btn ghost","Open");o.type="button";o.title="Open this version in FreeCAD beside the current one, just to look";o.dataset.k="o"+v.v;o.onclick=()=>histDo("open",v);ac.appendChild(o);
+  if(v.v!==cur){const r=el("button","btn","Restore");r.type="button";r.dataset.k="r"+v.v;r.title="Make this the current model, with its script. Nothing is lost.";
+   r.onclick=()=>{if(HS.sure!==v.v){HS.sure=v.v;r.textContent="Confirm restore";r.classList.add("sure");setTimeout(()=>{if(HS.sure===v.v){HS.sure=null;r.textContent="Restore";r.classList.remove("sure")}},4000);return}HS.sure=null;histDo("restore",v)};ac.appendChild(r)}
+  li.append(tn,tx,ac);ul.appendChild(li)});
+ if(keepFocus){const f=ul.querySelector('[data-k="'+keepFocus+'"]');if(f)f.focus()}}
+async function histDo(action,v,extra){if(HS.busy)return;HS.busy=true;
+ histNote({open:"Opening v"+v.v+" in FreeCAD…",restore:"Restoring v"+v.v+"…",compare:"Comparing…"}[action]||"");
+ $("#histl").querySelectorAll("button").forEach(b=>b.disabled=true);
+ try{const r=await post("/api/history/do",Object.assign({model:HS.model,v:v.v,action},extra||{}));const d=await r.json();
+  if(d.compare)histCompare(d.compare);histNote(d.note||"")}catch(e){histNote("That did not work. Is Hommie still running?")}
+ HS.busy=false;HS.sig=null;await histLoad()}
+function histCompare(c){const box=$("#histc");box.textContent="";box.hidden=false;requestAnimationFrame(()=>{$("#hist .hb").scrollTop=0});
+ const vs=HS.data.versions,va=vs.find(x=>x.v===c.a),vb=vs.find(x=>x.v===c.b);
+ const ct=el("div","ct");ct.appendChild(el("b","","v"+c.a+" → v"+c.b));const x=el("button","icon");x.type="button";x.setAttribute("aria-label","Close compare");x.innerHTML='<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>';x.onclick=()=>{box.hidden=true};ct.appendChild(x);box.appendChild(ct);
+ const pics=el("div","pics");[va,vb].forEach(v=>{if(!v)return;const f=el("figure");if(v.thumb){const i=el("img");i.src=thumbUrl(v);i.alt="v"+v.v;f.appendChild(i)}f.appendChild(el("figcaption","","v"+v.v+" · "+v.who+" · "+v.when));pics.appendChild(f)});box.appendChild(pics);
+ if(c.same){box.appendChild(el("div","muted","No change in the script's values or in the model's objects. The difference, if any, is inside a feature (a sketch or a placement)."));return}
+ const t=el("table");
+ c.values.forEach(([k,a,b])=>{const tr=el("tr"),td=el("td"),cd=el("code");tr.appendChild(el("td","",k));if(a!=null)cd.appendChild(el("del","",a));if(a!=null&&b!=null)cd.append(" → ");if(b!=null)cd.appendChild(el("ins","",b));if(a==null)cd.append(" (new)");if(b==null)cd.append(" (removed)");td.appendChild(cd);tr.appendChild(td);t.appendChild(tr)});
+ const few=a=>a.slice(0,8).join(", ")+(a.length>8?" … +"+(a.length-8)+" more":"");
+ if(c.added.length){const tr=el("tr");tr.append(el("td","","Added"),el("td","",few(c.added)));t.appendChild(tr)}
+ if(c.removed.length){const tr=el("tr");tr.append(el("td","","Removed"),el("td","",few(c.removed)));t.appendChild(tr)}
+ box.appendChild(t)}
+function histOpen(){const d=$("#hist");if(d.open)return;$("#histc").hidden=true;histNote("");d.showModal();histLoad();HS.timer=setInterval(()=>{if(!HS.busy&&!document.hidden)histLoad()},5000)}
+$("#histbtn").onclick=histOpen;$("#histx").onclick=()=>$("#hist").close();
+$("#hist").addEventListener("close",()=>{clearInterval(HS.timer);HS.timer=null;HS.sure=null});
+$("#hist").addEventListener("click",e=>{if(e.target===$("#hist"))$("#hist").close()});
+$("#histm").onchange=e=>{$("#histc").hidden=true;histNote("");histLoad(e.target.value)};
 connect();layout();requestAnimationFrame(frame);
 </script></body></html>

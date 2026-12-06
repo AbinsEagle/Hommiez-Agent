@@ -169,6 +169,34 @@ class WebUI:
                     out.append(card)
         return out
 
+    def _cad_history(self):
+        mod, status = self.ctx.plugins.get("cad_history", (None, ""))
+        return mod if status == "ok" else None
+
+    def cad_history(self, path, body):
+        """The History window: the version list (/api/history) or one click on a version (/api/history/do)."""
+        mod = self._cad_history()
+        if mod is None:
+            return {"error": "CAD history is turned off (Settings, Plugins)."}
+        try:
+            return mod.view(str(body.get("model", ""))[:80]) if path == "/api/history" else mod.act(body)
+        except Exception as e:
+            return {"note": f"That failed: {e}"}
+
+    def history_thumb(self, h, q):
+        mod = self._cad_history()
+        if q.get("t", [""])[0] != self.token or mod is None:
+            return h._send(403, b"forbidden")
+        data = mod.thumb(q.get("m", [""])[0], q.get("v", ["0"])[0])
+        if not data:
+            return h._send(404, b"no picture")
+        h.send_response(200)                                     # a version's picture never changes: the browser may keep it
+        h.send_header("Content-Type", "image/png")
+        h.send_header("Content-Length", str(len(data)))
+        h.send_header("Cache-Control", "private, max-age=86400")
+        h.end_headers()
+        h.wfile.write(data)
+
     def canvas_get(self, h, u):
         """The Canvas window: /canvas (page), /canvas/list, /canvas/a/<file> (one artifact), /canvas/vendor/<lib>.js (three.js)."""
         q = parse_qs(u.query)
@@ -622,6 +650,8 @@ class WebUI:
                     return ui.canvas_get(self, u)
                 if u.path == "/favicon.ico":
                     return self._send(204)
+                if u.path == "/history/thumb":
+                    return ui.history_thumb(self, parse_qs(u.query))
                 if u.path == "/events" and parse_qs(u.query).get("t", [""])[0] == ui.token:
                     return self._stream()
                 self._send(404, b"not found")
@@ -666,6 +696,8 @@ class WebUI:
                     return self._send(200, json.dumps(ui.canvas_spec(body)).encode(), "application/json")
                 if path == "/canvas/approve":
                     return self._send(200, json.dumps({"note": ui.canvas_approve(body)}).encode(), "application/json")
+                if path in ("/api/history", "/api/history/do"):
+                    return self._send(200, json.dumps(ui.cad_history(path, body)).encode(), "application/json")
                 if path == "/api/detail":
                     return self._send(200, json.dumps(ui.get_detail(body.get("plugin"), body.get("id"))).encode(), "application/json")
                 if path == "/api/say" and str(body.get("text", "")).strip():

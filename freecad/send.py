@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""send.py <script.py>: run a FreeCAD script in the ONE open FreeCAD window (starting it first if needed), print the result.
+"""send.py [--note "what this changes"] <script.py>: run a FreeCAD script in the ONE open FreeCAD window (starting it first if needed), print the result.
 Inside the script `doc` is the open document, plus FreeCAD, App and Gui.
 Exit codes: 0 done, 1 the script raised or crashed FreeCAD (it is then set aside, never rerun), 4 still running or busy:
-FreeCAD freezes while a long job runs, so that is not a dead window. Keep waiting with: send.py --wait <job>."""
+FreeCAD freezes while a long job runs, so that is not a dead window. Keep waiting with: send.py --wait <job>.
+--note labels the version kept when the script saves the model (history.py), e.g. --note "lid 2 mm thinner"."""
 import json, os, re, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -117,8 +118,12 @@ def main():
         os.makedirs(d, exist_ok=True)
     if len(sys.argv) == 3 and sys.argv[1] == "--wait":
         collect(os.path.basename(sys.argv[2]))
+    note = ""
+    if len(sys.argv) == 4 and sys.argv[1] == "--note":
+        note = sys.argv[2].strip()[:200]
+        del sys.argv[1:3]
     if len(sys.argv) != 2 or not os.path.isfile(sys.argv[1]):
-        sys.exit("usage: send.py <script.py>   or   send.py --wait <job>")
+        sys.exit('usage: send.py [--note "what it changes"] <script.py>   or   send.py --wait <job>')
     b = busy()
     if b and running():
         print(f"BUSY: FreeCAD is still working on job {b[0]} ({b[1]:.0f} s so far). Wait for it first with: "
@@ -139,6 +144,9 @@ def main():
             if not wait(alive, 90):
                 sys.exit("ERROR: FreeCAD did not connect in 90 seconds. " + (qt_problem() or "Close any FreeCAD window that was opened by hand and try once more."))
     name = "%d.py" % (time.time() * 1000)
+    if note:                                                   # written before the job, so the bridge finds it with it
+        with open(os.path.join(INBOX, name[:-3] + ".note"), "w") as f:
+            f.write(note)
     tmp = os.path.join(INBOX, name + ".tmp")
     with open(sys.argv[1]) as src, open(tmp, "w") as dst:
         dst.write(src.read())

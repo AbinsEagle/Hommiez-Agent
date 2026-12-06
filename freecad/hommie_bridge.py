@@ -8,7 +8,9 @@ geometry-engine failure can abort the whole of FreeCAD. So:
   live/running/    a job is moved here before it runs; if FreeCAD dies, it is still here
   live/crashed/    where such a job goes when FreeCAD starts again: it is reported, never run a second time
   live/skipped/    jobs left queued from before a restart: nobody is waiting for them, so they are not run
-  live/edits.jsonl Ebins's own edits in this window (journal.py), so Hommie folds them into her script before rebuilding"""
+  live/edits.jsonl Ebins's own edits in this window (journal.py), so Hommie folds them into her script before rebuilding
+Every save of a changed model in ./freecad is kept as a version (history.py, via journal.py); <job>.note beside a job
+(send.py --note) labels the version that job saves."""
 import json, os, sys, time, traceback, io, contextlib
 import FreeCAD, FreeCADGui
 from PySide import QtCore
@@ -83,11 +85,19 @@ def tick():
         os.replace(os.path.join(INBOX, name), path)            # if FreeCAD dies now, the job stays in running/ and is not rerun
         with open(BUSY, "w") as f:
             json.dump({"job": name, "since": time.time()}, f)
+        note = os.path.join(INBOX, name[:-3] + ".note")
+        try:
+            with open(note) as f:
+                journal.job_note = f.read().strip()
+            os.remove(note)
+        except OSError:
+            journal.job_note = ""
         journal.in_job = True                                  # her own changes are not hand edits
         try:
             run(path)
         finally:
             journal.in_job = False
+            journal.job_note = ""
             for p in (path, BUSY):
                 try:
                     os.remove(p)

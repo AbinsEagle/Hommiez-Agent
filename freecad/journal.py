@@ -4,10 +4,15 @@ Loaded by hommie_bridge.py inside FreeCAD. A document observer writes one JSON l
   {"t", "doc", "obj", "label", "type", "what": "changed" | "added" | "deleted", "prop", "old", "new"}
 Hommie's own jobs (the bridge sets journal.in_job), recomputes and file loading are not hand edits and are not written.
 Only properties a person sets are kept: numbers and lengths, placements, sketch dimensions, spreadsheet cells, links, text.
-plugins/proj_freecad.py reads the new lines each turn, merges repeated edits of one value, and tells her."""
+plugins/proj_freecad.py reads the new lines each turn, merges repeated edits of one value, and tells her.
+
+It also keeps the version history (history.py): when a model in ./freecad that changed is saved, by Ebins or by one of her
+scripts, that save becomes a version, noted with his edits or with the note her job was sent with (send.py --note).
+Old versions opened just to look at (live/peek) are neither journaled nor versioned."""
 import json, os, time
 
 import FreeCAD
+import history
 
 LIVE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "live")
 PATH = os.path.join(LIVE, "edits.jsonl")
@@ -17,6 +22,7 @@ SKIP = {"Shape", "Visibility", "Label2", "ExpressionEngine", "Proxy", "Content",
         "cpu", "Refine", "Label"}
 DIM = {"Distance", "DistanceX", "DistanceY", "Radius", "Diameter", "Angle"}
 in_job = False                                  # set by the bridge while one of Hommie's scripts runs
+job_note = ""                                   # what her running job changes (send.py --note), for the version it saves
 
 
 def _num(x):
@@ -56,10 +62,12 @@ def value(obj, prop):
 
 
 def _quiet(doc):
-    return in_job or getattr(doc, "Restoring", False) or getattr(doc, "Recomputing", False) or Observer.busy
+    return (in_job or getattr(doc, "Restoring", False) or getattr(doc, "Recomputing", False) or Observer.busy
+            or history.is_peek(getattr(doc, "FileName", "")))
 
 
 def _write(rec):
+    Observer.edits.setdefault(rec["doc"], []).append(_short(rec))
     try:
         os.makedirs(LIVE, exist_ok=True)
         with open(PATH, "a", encoding="utf-8") as f:
@@ -68,8 +76,50 @@ def _write(rec):
         pass
 
 
+def _picture_later(doc_name, name, v):
+    """The thumbnail FreeCAD puts in the file is often blank when a script saves (the view has not caught up yet), so take
+    our own picture of the 3D view a moment later, once her job has finished and fitted the view. No window: keep FreeCAD's."""
+    if not getattr(FreeCAD, "GuiUp", False):
+        return
+    try:
+        import FreeCADGui
+        from PySide import QtCore
+    except ImportError:
+        return
+
+    def shoot():
+        try:
+            g = FreeCADGui.getDocument(doc_name)
+            view = g.ActiveView if g else None
+            if view is not None and hasattr(view, "saveImage"):
+                view.saveImage(os.path.join(history._dir(name, v), "thumb.png"), 480, 360, "Current")
+        except Exception:
+            pass
+
+    QtCore.QTimer.singleShot(1500, shoot)
+
+
+def _short(rec):
+    """One hand edit in a few words, for the note on the version his next save makes."""
+    if rec["what"] != "changed":
+        return f"{rec['what']} {rec['label']}"
+    return f"{rec['label']} {rec['prop']} {rec['old']} → {rec['new']}"
+
+
+def _note(items):
+    seen = []
+    for i in items:
+        if i not in seen:
+            seen.append(i)
+    if not seen:
+        return "saved"
+    return "; ".join(seen[:2]) + (f" (+{len(seen) - 2} more)" if len(seen) > 2 else "")
+
+
 class Observer:
     busy = False                                                      # recomputing or loading (when the document cannot say)
+    edits = {}                                                        # doc name -> his hand edits since its last version
+    dirty = set()                                                     # docs changed (by anyone) since they were last saved
 
     def __init__(self):
         self.before = {}
@@ -85,6 +135,28 @@ class Observer:
 
     def slotFinishRestoreDocument(self, doc):
         Observer.busy = False
+        Observer.dirty.discard(doc.Name)
+
+    def _touch(self, doc):
+        if not (Observer.busy or getattr(doc, "Restoring", False) or getattr(doc, "Recomputing", False)):
+            Observer.dirty.add(doc.Name)
+
+    def slotFinishSaveDocument(self, doc, path):
+        """A save: if the model is one of ./freecad's and something changed, keep it as a version (history.py)."""
+        try:
+            name = history.tracked(path)
+            if not name or (doc.Name not in Observer.dirty and history.versions(name)):
+                return
+            Observer.dirty.discard(doc.Name)
+            if in_job:
+                who, note = "Hommie", job_note or "rebuilt"
+            else:
+                who, note = "You", _note(Observer.edits.get(doc.Name, []))
+            Observer.edits.pop(doc.Name, None)
+            v = history.snapshot(name, path, who, note)
+            _picture_later(doc.Name, name, v)
+        except Exception as e:
+            FreeCAD.Console.PrintWarning(f"Hommie history: could not keep a version: {e}\n")
 
     def slotBeforeChangeObject(self, obj, prop):
         try:
@@ -96,6 +168,8 @@ class Observer:
     def slotChangedObject(self, obj, prop):
         try:
             doc = obj.Document
+            if prop not in ("Visibility", "Label2") and not history.is_peek(doc.FileName):
+                self._touch(doc)
             key = (doc.Name, obj.Name, prop)
             old = self.before.pop(key, None)
             if _quiet(doc):
@@ -119,6 +193,7 @@ class Observer:
 
     def slotCreatedObject(self, obj):
         try:
+            self._touch(obj.Document)
             if not _quiet(obj.Document):
                 _write({"doc": obj.Document.Name, "obj": obj.Name, "label": obj.Label, "type": obj.TypeId, "what": "added"})
         except Exception:
@@ -126,6 +201,7 @@ class Observer:
 
     def slotDeletedObject(self, obj):
         try:
+            self._touch(obj.Document)
             if not _quiet(obj.Document):
                 _write({"doc": obj.Document.Name, "obj": obj.Name, "label": obj.Label, "type": obj.TypeId, "what": "deleted"})
         except Exception:
