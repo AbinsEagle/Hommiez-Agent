@@ -48,6 +48,16 @@ button,input,select{font:inherit;color:inherit}.muted{color:var(--muted)}.bad{co
 #stage{width:100%;max-width:360px;height:min(240px,30vh);display:block}
 .slabel{font-size:14px;line-height:20px;font-weight:500;color:var(--ink2);text-transform:capitalize;margin-top:4px}
 .heard{font-size:22px;line-height:28px;min-height:28px;margin-top:6px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* status line: what she is doing right now, what waits its turn, and a way out when a request is stuck */
+.work{margin:6px auto 0;width:min(520px,100%);box-sizing:border-box;padding:8px 12px;border:1px solid var(--line);border-radius:6px;background:var(--sc);text-align:left;font-size:13px;line-height:18px}.work[hidden]{display:none}
+.work .wl{display:flex;align-items:center;gap:8px;color:var(--ink)}.work .wl i{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:none;animation:mpulse 1.2s ease-in-out infinite}
+.work .wl span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.work .wl em{font-style:normal;color:var(--muted);font-variant-numeric:tabular-nums}
+.work .wm{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:2px;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.wstop{height:24px;padding:0 10px;border:1px solid var(--line);border-radius:4px;background:transparent;color:var(--ink2);font:inherit;font-size:12px;cursor:pointer;transition:background .15s,transform .16s cubic-bezier(.23,1,.32,1)}.wstop:hover{background:color-mix(in srgb,var(--red) 14%,transparent);color:var(--ink)}.wstop:active{transform:scale(.97)}.wstop:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.work .wwarn{margin-top:6px;padding:6px 8px;border-left:2px solid var(--yellow);background:color-mix(in srgb,var(--yellow) 10%,transparent);color:var(--ink2);font-size:12px}.work .wwarn[hidden]{display:none}
+.work .wq{list-style:none;margin:6px 0 0;padding:6px 0 0;border-top:1px solid var(--line);font-size:12px;color:var(--ink2)}.work .wq:empty{display:none}.work .wq li{display:flex;gap:8px}.work .wq li span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.work .wq li em{font-style:normal;color:var(--muted)}
+.work.stale .wl i{background:var(--yellow)}.work.idleq .wl i{background:var(--outline);animation:none}
+@media (prefers-reduced-motion:reduce){.work .wl i{animation:none}}
 .lat{font-size:12px;line-height:16px;color:var(--muted);min-height:16px;margin-top:2px}
 .flow{flex:1;min-height:0;display:flex;flex-direction:column;border-top:1px solid var(--line);margin:8px 0 0}.flow.drop{outline:2px dashed var(--accent);outline-offset:-6px}
 #log{flex:1;overflow-y:auto;padding:16px 24px;display:flex;flex-direction:column;gap:12px;scrollbar-width:thin}
@@ -179,6 +189,9 @@ body{font-family:"Space Grotesk","IBM Plex Sans","Archivo",system-ui,sans-serif;
    <div id="label" class="slabel">idle</div>
    <button class="btn filled" id="stop" type="button" hidden style="margin-top:8px">■ Stop</button>
    <div id="heard" class="heard" aria-live="polite"></div>
+   <div id="work" class="work" role="status" aria-live="polite" hidden><div class="wl"><i aria-hidden="true"></i><span id="wstep"></span><em id="wtime"></em></div>
+    <div class="wm"><span id="wmeta"></span><button type="button" class="wstop" id="wstop" title="End this request. The conversation is kept.">Stop</button></div>
+    <div class="wwarn" id="wstale" hidden></div><ul class="wq" id="wq"></ul></div>
    <div id="lat" class="lat"></div>
   </section>
   <div id="lane" hidden></div>
@@ -228,6 +241,20 @@ const feed=[];
 function evNode(e){const d=el("div","ev");d.dataset.l=e.level;const m=el("div","m");m.append(el("span","b "+e.level,e.level),el("span","s",e.source),el("span","",e.t));d.append(m,el("div","x",e.text));d.hidden=!shown[e.level];return d}
 function addEvent(e,live){feed.push(e);if(feed.length>300)feed.shift();counts[e.level]++;const f=$("#feed");const stick=f.scrollTop+f.clientHeight>=f.scrollHeight-30;f.appendChild(evNode(e));if(stick||!live)f.scrollTop=f.scrollHeight;if(live)chips()}
 function refeed(){const f=$("#feed");f.textContent="";feed.forEach(e=>f.appendChild(evNode(e)));f.scrollTop=f.scrollHeight}
+
+/* ---------- status line: the step she is on, how long, what waits; a warning and Stop when nothing has happened for a while ---------- */
+let WORK=null,skew=0;const STALE=90;
+function dur(s){s=Math.max(0,Math.round(s));return s<60?s+" s":Math.floor(s/60)+" min "+String(s%60).padStart(2,"0")+" s"}
+function renderWork(w){WORK=w&&(w.since||(w.queue||[]).length)?w:null;if(w&&w.now)skew=Date.now()/1000-w.now;tickWork()}
+function tickWork(){const box=$("#work");if(!WORK){box.hidden=true;return}box.hidden=false;const now=Date.now()/1000-skew,w=WORK;
+ const working=!!w.since,quiet=working&&w.last?now-w.last:0,asking=/Allow or Deny/.test(w.step||"");
+ $("#wstep").textContent=working?(w.step||"Working"):"Waiting to start";$("#wtime").textContent=working&&w.last?dur(now-w.last):"";
+ $("#wmeta").textContent=working?("step "+Math.max(1,w.steps||0)+" · "+dur(now-w.since)+" on this request"):"";$("#wstop").hidden=!working;
+ const stale=working&&!asking&&quiet>STALE;box.classList.toggle("stale",stale);box.classList.toggle("idleq",!working);
+ const sw=$("#wstale");sw.hidden=!stale;if(stale)sw.textContent="No word from Claude for "+dur(quiet)+". A FreeCAD rebuild can take this long; if nothing changes, press Stop. Your conversation is kept.";
+ const q=$("#wq");q.textContent="";(w.queue||[]).forEach((x,i)=>{const li=el("li");li.append(el("span","","Waiting"+(i?" ("+(i+1)+")":"")+": “"+x.text+"”"),el("em","",dur(now-x.at)));q.appendChild(li)})}
+setInterval(tickWork,1000);
+$("#wstop").onclick=()=>{$("#wstop").disabled=true;post("/api/cancel").finally(()=>setTimeout(()=>$("#wstop").disabled=false,3000))};
 
 /* ---------- left column ---------- */
 function renderStats(s){stats=s;$("#lat").textContent=s.last==null?"":"last answer "+s.last.toFixed(1)+"s"+(s.avg==null?"":" · average "+s.avg.toFixed(1)+"s");
@@ -331,7 +358,8 @@ function connect(){const es=new EventSource("/events?t="+TOKEN);
  es.onmessage=e=>{const m=JSON.parse(e.data);
   if(m.type==="snapshot"){$("#log").classList.add("noanim");document.querySelector(".surface").classList.remove("compact");$("#log").textContent="";if(!m.history.length)$("#log").innerHTML='<div class="empty" id="empty">Say “Hey Hommie…”, press Talk, or type below.</div>';m.history.forEach(h=>addMsg(h.role,h.text));requestAnimationFrame(()=>$("#log").classList.remove("noanim"));
    feed.length=0;counts={info:0,success:0,warning:0,error:0};$("#feed").textContent="";m.activity.forEach(a=>addEvent(a,false));chips();
-   nodes=m.nodes;layout();renderStats(m.stats);renderSettings(m.settings);renderQuick(m.quick||[]);renderModules(m.modules||[]);renderAdds(m.adds||[]);renderPanels(m.panels||[]);renderLane(m.lane);renderPlugins(m.plugins);$("#dirs").textContent=m.dirs.join("\n");$("#mic").hidden=!m.can_listen;canMic=!!m.can_mic;$("#status").disabled=!canMic;micOn=m.mic_on!==false;canImages=!!m.can_images;$("#attach").hidden=!canImages;setMic(micOn);setState(m.state)}
+   nodes=m.nodes;layout();renderStats(m.stats);renderSettings(m.settings);renderQuick(m.quick||[]);renderModules(m.modules||[]);renderAdds(m.adds||[]);renderPanels(m.panels||[]);renderLane(m.lane);renderWork(m.work);renderPlugins(m.plugins);$("#dirs").textContent=m.dirs.join("\n");$("#mic").hidden=!m.can_listen;canMic=!!m.can_mic;$("#status").disabled=!canMic;micOn=m.mic_on!==false;canImages=!!m.can_images;$("#attach").hidden=!canImages;setMic(micOn);setState(m.state)}
+  else if(m.type==="work")renderWork(m.work);
   else if(m.type==="mic"){setMic(m.on);if(!m.on&&m.reason==="quiet")addNote("Mic switched off after a quiet spell. Click the mic chip at the top, or Talk, to listen again.")}
   else if(m.type==="msg")addMsg(m.role,m.text);else if(m.type==="live")liveMsg(m.text,false);else if(m.type==="final")liveMsg(m.text,true);else if(m.type==="note")addNote(m.text);else if(m.type==="state")setState(m.state);
   else if(m.type==="level"){level=m.v}

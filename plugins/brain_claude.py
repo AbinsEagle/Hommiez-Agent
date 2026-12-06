@@ -14,6 +14,24 @@ DEFAULTS = {
 PERMISSION_NOTE = ("If a tool is blocked for permissions, say in one short sentence what you tried; the app "
                    "will ask the user to confirm out loud, so don't ask yourself.")
 
+def _step(name, inp):
+    """A tool call as a short line for the window: 'Editing phone_clamp.py', 'Running: rebuild v5 in FreeCAD'."""
+    base = lambda p: os.path.basename(str(p or "").rstrip("/")) or str(p or "")
+    if name == "Bash":
+        what = inp.get("description") or " ".join(base(w) if "/" in w else w for w in str(inp.get("command", "")).split()[:4])
+        return "Running: " + what[:90]
+    verbs = {"Read": "Reading", "Edit": "Editing", "Write": "Writing", "MultiEdit": "Editing", "NotebookEdit": "Editing"}
+    if name in verbs:
+        return f"{verbs[name]} {base(inp.get('file_path'))}"
+    if name in ("Grep", "Glob"):
+        return f"Searching files for {str(inp.get('pattern', ''))[:60]}"
+    if name == "WebSearch":
+        return f"Searching the web: {str(inp.get('query', ''))[:70]}"
+    if name == "WebFetch":
+        from urllib.parse import urlparse
+        return f"Reading {urlparse(str(inp.get('url', ''))).netloc or 'a web page'}"
+    return f"Using {name}"
+
 _brain = None
 
 class Brain:
@@ -23,6 +41,7 @@ class Brain:
         self.spent = 0.0                                   # total_cost_usd at the last result (only used by older CLIs)
         self.streams, self.last_spoken = True, False      # streams: ask() can hand text to a SpeechStream as it arrives
         self.stale = False                                 # a module was switched: persona, allowed tools and folders changed
+        self.cancelled = False                             # set by the window's Stop while she works
         self.context_tokens = 0                            # the conversation's size at the last model step (conversation.py starts fresh above a limit)
 
     def _start(self, extra_allow):
@@ -63,6 +82,14 @@ class Brain:
                     continue
                 if e.get("session_id"):
                     self.session = e["session_id"]
+                if e.get("type") == "assistant":                   # a tool she is about to use: tell the window what she is doing
+                    for b in (e.get("message") or {}).get("content") or []:
+                        if b.get("type") == "tool_use":
+                            self.ctx.emit("step", text=_step(b.get("name", ""), b.get("input") or {}))
+                        elif b.get("type") == "text" and b.get("text", "").strip():
+                            self.ctx.emit("step", text="Writing the reply")
+                elif e.get("type") == "user":                      # a tool finished: she is reading its result
+                    self.ctx.emit("step", text="Thinking about the result")
                 if e.get("type") == "assistant":                   # each model step: how much it had to read (the conversation so far)
                     u = (e.get("message") or {}).get("usage") or {}
                     n = u.get("input_tokens", 0) + u.get("cache_read_input_tokens", 0) + u.get("cache_creation_input_tokens", 0)
@@ -75,9 +102,12 @@ class Brain:
                 if e.get("type") == "result":
                     self._report(e)
                     return e.get("result", ""), e.get("permission_denials") or []
-        except (BrokenPipeError, OSError):
+        except (BrokenPipeError, OSError, ValueError):
             pass
         self.close()
+        if self.cancelled:                                     # the Stop button in the status line ended this request
+            self.cancelled = False
+            return "Stopped. The conversation is kept, so ask again whenever you're ready.", []
         return "Sorry, I lost my connection to Claude. Try that again.", []
 
     def _report(self, e):

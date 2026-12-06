@@ -38,6 +38,7 @@ class WebUI:
         self.pending, self.last_spoken, self.blocked = {}, "", ""
         self.canvas_cur = ("", 0.0)
         self.live = None                                              # words of the reply being spoken, already on screen
+        self.queue, self.doing = [], {}                               # typed requests waiting their turn; what she is doing now (status line)
         self.activity = collections.deque(maxlen=200)                  # what the right-hand "live activity" panel shows
         self.stats = {"replies": 0, "last": None, "total": 0.0, "t0": None, "since": time.time()}
         self.lock, self.url, self.server = threading.Lock(), "", None
@@ -50,6 +51,7 @@ class WebUI:
         ctx.on("reply", self._reply)
         ctx.on("say", self._say)
         ctx.on("state", self._state)
+        ctx.on("step", self._step)
         ctx.on("mic", self._mic)
         ctx.on("usage", self._usage)
         ctx.on("pipeline", self._pipeline)
@@ -143,6 +145,11 @@ class WebUI:
     def _state(self, state, **kw):
         self.state = state
         self.broadcast({"type": "state", "state": state})
+        if state == "thinking" and not self.doing.get("since"):
+            self._work(since=time.time(), last=time.time(), step="Reading your request", steps=0)
+        elif state == "idle":
+            self.doing = {}
+            self._work()
 
     def _usage(self, **kw):
         """A reply was counted: refresh the cards a moment later, once the counting plugin has added it."""
@@ -479,18 +486,48 @@ class WebUI:
                 "settings": self.settings_view(), "plugins": self.plugins_view(), "modules": self.modules_view(),
                 "dirs": list(self.ctx.dirs), "can_listen": self.ctx.service("listen") is not None,
                 "adds": self.adds_view(), "panels": self.panels_view(), "can_mic": hasattr(self.ctx, "set_mic"), "mic_on": getattr(self.ctx, "mic_on", True),
-                "can_images": self.ctx.plugins.get("images", (None, ""))[1] == "ok", "lane": getattr(self, "lane", None)}
+                "can_images": self.ctx.plugins.get("images", (None, ""))[1] == "ok", "lane": getattr(self, "lane", None),
+                "work": {**self.doing, "queue": [{"text": q["text"][:120], "at": q["at"]} for q in self.queue], "now": time.time()}}
 
     # ── actions from the browser ──
     def request(self, text):
+        """A typed request. If she is busy it waits its turn; the window shows it as waiting, so it never looks lost."""
+        item = {"id": uuid.uuid4().hex[:8], "text": text, "at": time.time()}
+        self.queue.append(item)
+        self._work()
         def work():
             with self.ctx.lock:
+                if item in self.queue:
+                    self.queue.remove(item)
+                self._work()
                 self.ctx._tl.confirm = self.confirm
                 try:
                     self.ctx.say(self.ctx.handle(text, echo=False))
                 finally:
                     self.ctx._tl.confirm = None
         threading.Thread(target=work, daemon=True).start()
+
+    def _work(self, **change):
+        """What she is doing right now, for the status line: the current step, how many steps, since when, and what waits."""
+        self.doing.update(change)
+        self.broadcast({"type": "work", "work": {**self.doing, "queue": [{"text": q["text"][:120], "at": q["at"]} for q in self.queue],
+                                                 "now": time.time()}})
+
+    def _step(self, text="", **kw):
+        d = self.doing
+        if not d.get("since"):
+            d["since"] = time.time()
+        if text != d.get("step") or text.startswith(("Running", "Editing", "Reading", "Writing ", "Searching", "Using")):
+            d["steps"] = d.get("steps", 0) + (0 if text in ("Thinking about the result", "Writing the reply") else 1)
+        self._work(step=text, last=time.time())
+
+    def cancel(self):
+        """The Stop button while she is working: end the stuck request. The conversation itself is kept (resumed next time)."""
+        brain = self.ctx.service("brain", "claude")
+        if brain is not None and brain.proc is not None and brain.proc.poll() is None:
+            brain.cancelled = True
+            brain.close()
+        self._work(step="Stopping…", last=time.time())
 
     def listen_once(self):
         ears = self.ctx.service("listen")
@@ -516,6 +553,7 @@ class WebUI:
         self.pending[cid] = [ev, False]
         what, self.blocked = self.blocked, ""
         self.broadcast({"type": "confirm", "id": cid, "what": what})
+        self._work(step="Waiting for your Allow or Deny (up to 60 s)", last=time.time())
         ev.wait(60)
         ok = self.pending.pop(cid, [None, False])[1]
         self.broadcast({"type": "confirm_done", "id": cid})
@@ -636,6 +674,8 @@ class WebUI:
                     ui.listen_once()
                 elif path == "/api/stop":                          # the Stop button: cut her off, same as talking over her
                     ui.ctx.barge_in()
+                elif path == "/api/cancel":                        # Stop while she works: end the request she is stuck on
+                    ui.cancel()
                 elif path == "/api/mic" and hasattr(ui.ctx, "set_mic"):
                     ui.ctx.set_mic(bool(body.get("on")))
                 elif path == "/api/confirm":
